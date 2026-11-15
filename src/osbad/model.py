@@ -29,16 +29,13 @@ import logging
 import os
 import pathlib
 import sys
-from dotenv import load_dotenv
 from typing import Any, Callable, Dict, List, Literal, Tuple, Union
 
 # Third-party libraries
 import pandas as pd
-import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import cm
-from matplotlib import rcParams
 import pyod
 from pyod.models.auto_encoder import AutoEncoder
 from pyod.models.gmm import GMM
@@ -53,26 +50,8 @@ from sklearn.metrics import mean_squared_error
 # Custom osbad library for anomaly detection
 import osbad.config as bconf
 import osbad.modval as modval
+import osbad.plotstyle as bstyle
 from osbad.config import CustomFormatter
-
-# Load environment variables from the .env file in the project root directory
-# The .env file is optional: if it is not found, environment-based settings
-# (e.g. LaTeX rendering) simply fall back to their defaults.
-try:
-    ROOT_DIR = bconf.find_repo_root(".env")
-    PATH_TO_ENV_VARIABLE = (ROOT_DIR.joinpath(".env"))
-    load_dotenv(PATH_TO_ENV_VARIABLE)
-except FileNotFoundError:
-    pass
-
-# Check if LaTeX rendering is enabled via environment variable
-# Set global variable to control rcParams["text.usetex"] throughout the module
-USE_LATEX = os.getenv("USE_LATEX_FOR_FIG") == "True"
-
-if not USE_LATEX:
-    plt.rcParams['mathtext.fontset'] = 'dejavusans'
-
-rcParams["text.usetex"] = USE_LATEX
 
 SELECTED_FEATURE_COLS = ("log_max_diff_dQ", "log_max_diff_dV")
 
@@ -521,11 +500,10 @@ class ModelRunner:
         # size of the grid
         zz_grid_outlier_score = yhat_grid_outlier.reshape(xx.shape)
 
-        fig, ax = plt.subplots(figsize=(8,5))
+        # Reset any global style changes (e.g. from seaborn) before plotting
+        bstyle.apply_style()
 
-        # Reset the sns settings
-        mpl.rcParams.update(mpl.rcParamsDefault)
-        rcParams["text.usetex"] = USE_LATEX
+        fig, ax = plt.subplots(figsize=(8,5))
 
         # The contour plot using the model on the grid
         ax_contourplot = ax.contourf(

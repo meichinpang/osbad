@@ -29,41 +29,19 @@ Example:
 # Standard library
 import os
 import pathlib
-from dotenv import load_dotenv
 from pathlib import Path
 from typing import Union
 
 
 # Third-party libraries
 import duckdb
-import matplotlib as mpl
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from matplotlib import rcParams
 
 # Custom osbad library for anomaly detection
 import osbad.config as bconf
+import osbad.plotstyle as bstyle
 import osbad.viz as bviz
-
-# Load environment variables from the .env file in the project root directory
-# The .env file is optional: if it is not found, environment-based settings
-# (e.g. LaTeX rendering) simply fall back to their defaults.
-try:
-    ROOT_DIR = bconf.find_repo_root(".env")
-    PATH_TO_ENV_VARIABLE = (ROOT_DIR.joinpath(".env"))
-    load_dotenv(PATH_TO_ENV_VARIABLE)
-except FileNotFoundError:
-    pass
-
-# Check if LaTeX rendering is enabled via environment variable
-# Set global variable to control rcParams["text.usetex"] throughout the module
-USE_LATEX = os.getenv("USE_LATEX_FOR_FIG") == "True"
-
-if not USE_LATEX:
-    plt.rcParams['mathtext.fontset'] = 'dejavusans'
-
-rcParams["text.usetex"] = USE_LATEX
 
 class BenchDB:
     """Load and analyze benchmarking datasets for a single cell.
@@ -305,9 +283,8 @@ class BenchDB:
                     df_selected_cell_without_labels,
                     true_outlier_cycle_index)
         """
-        # Reset the sns settings
-        mpl.rcParams.update(mpl.rcParamsDefault)
-        rcParams["text.usetex"] = USE_LATEX
+        # Reset any global style changes (e.g. from seaborn) before plotting
+        bstyle.apply_style()
 
         if true_outlier_cycle_index is not None:
             # Anomalous cycle has label = 1

@@ -6,9 +6,6 @@ anomalies.
 
     import osbad.viz as bviz
 """
-# Standard libraries
-import os
-from dotenv import load_dotenv
 
 # Third-party libraries
 import matplotlib as mpl
@@ -16,44 +13,27 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
-from matplotlib import rcParams
 from scipy import stats
 from scipy.stats import norm, probplot
 from typing import Union
 
 # Custom osbad library for anomaly detection
 import osbad.config as bconf
+import osbad.plotstyle as bstyle
+import osbad.stats as bstats
 from osbad.scaler import CycleScaling
-
-
-# Load environment variables from the .env file in the project root directory
-# The .env file is optional: if it is not found, environment-based settings
-# (e.g. LaTeX rendering) simply fall back to their defaults.
-try:
-    ROOT_DIR = bconf.find_repo_root(".env")
-    PATH_TO_ENV_VARIABLE = (ROOT_DIR.joinpath(".env"))
-    load_dotenv(PATH_TO_ENV_VARIABLE)
-except FileNotFoundError:
-    pass
-
-# Check if LaTeX rendering is enabled via environment variable
-# Set global variable to control rcParams["text.usetex"] throughout the module
-USE_LATEX = os.getenv("USE_LATEX_FOR_FIG") == "True"
-
-if not USE_LATEX:
-    plt.rcParams['mathtext.fontset'] = 'dejavusans'
-
-rcParams["text.usetex"] = USE_LATEX
 
 # _color_map = matplotlib.colormaps.get_cmap("RdYlBu_r")
 _color_map = mpl.colormaps.get_cmap("Spectral_r")
+
 
 def plot_cycle_data(
     xseries: pd.Series,
     yseries: pd.Series,
     cycle_index_series: pd.Series,
-    xoutlier: pd.Series=None,
-    youtlier:pd. Series=None) -> mpl.axes._axes.Axes:
+    xoutlier: pd.Series = None,
+    youtlier: pd.Series = None,
+) -> mpl.axes._axes.Axes:
     """
     Create scatter plot for the cycling data including colormap, colorbar and
     the option to plot outliers.
@@ -103,13 +83,11 @@ def plot_cycle_data(
     min_cycle_count = cycle_index_series.min()
     max_cycle_count = cycle_index_series.max()
 
-    # figsize=(width, height)
-    fig, ax = plt.subplots(figsize=(10,6))
+    # Reset any global style changes (e.g. from seaborn) before plotting
+    bstyle.apply_style()
 
-    # Reset the sns settings
-    mpl.rcParams.update(mpl.rcParamsDefault)
-    rcParams["text.usetex"] = USE_LATEX
-    # print(f"USE_LATEX for plot_cycle_data: {USE_LATEX}")
+    # figsize=(width, height)
+    fig, ax = plt.subplots(figsize=(10, 6))
 
     # scatterplot for all data
     ax.scatter(
@@ -120,41 +98,30 @@ def plot_cycle_data(
         c=cycle_index_series,
         vmin=min_cycle_count,
         vmax=max_cycle_count,
-        cmap=_color_map)
+        cmap=_color_map,
+    )
 
     # scatterplot to highlight outliers
-    ax.scatter(
-        xoutlier,
-        youtlier,
-        s=20,
-        marker="o",
-        c="black")
+    ax.scatter(xoutlier, youtlier, s=20, marker="o", c="black")
 
     # Create the colorbar
-    smap = plt.cm.ScalarMappable(
-        cmap=_color_map)
+    smap = plt.cm.ScalarMappable(cmap=_color_map)
 
-    smap.set_clim(
-        vmin=min_cycle_count,
-        vmax=max_cycle_count)
+    smap.set_clim(vmin=min_cycle_count, vmax=max_cycle_count)
 
-    cbar = fig.colorbar(
-        smap,
-        ax=ax)
+    cbar = fig.colorbar(smap, ax=ax)
 
     cbar.ax.tick_params(labelsize=11)
     cbar.ax.set_ylabel(
-        'Number of cycles',
-        rotation=90,
-        labelpad=15,
-        fontdict = {"size":14})
+        "Number of cycles", rotation=90, labelpad=15, fontdict={"size": 14}
+    )
 
     ax.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
 
     return ax
 
-def hist_boxplot(
-    df_variable: Union[pd.Series, np.ndarray]) -> mpl.axes._axes.Axes:
+
+def hist_boxplot(df_variable: Union[pd.Series, np.ndarray]) -> mpl.axes._axes.Axes:
     """
     Plot a combined boxplot and histogram of a feature.
 
@@ -181,7 +148,7 @@ def hist_boxplot(
                 df_variable=df_capacity_med_scaled["scaled_discharge_capacity"])
 
             ax_hist.set_xlabel(
-                r"Discharge capacity, $Q_\\textrm{dis}$ [Ah]",
+                r"Discharge capacity, $Q_\\mathrm{dis}$ [Ah]",
                 fontsize=12)
             ax_hist.set_ylabel(
                 r"Count",
@@ -191,20 +158,15 @@ def hist_boxplot(
 
     """
 
+    bstyle.apply_style()
+
     f, (ax_box, ax_hist) = plt.subplots(
-        2,
-        sharex=True,
-        gridspec_kw={"height_ratios": (0.50, 0.85)})
+        2, sharex=True, gridspec_kw={"height_ratios": (0.50, 0.85)}
+    )
 
-    sns.boxplot(
-        x=df_variable,
-        ax=ax_box,
-        color="orange")
+    sns.boxplot(x=df_variable, ax=ax_box, color="orange")
 
-    sns.histplot(
-        data=df_variable,
-        ax=ax_hist,
-        color="orange")
+    sns.histplot(data=df_variable, ax=ax_hist, color="orange")
 
     ax_box.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
     ax_hist.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
@@ -216,7 +178,8 @@ def scatterhist(
     xseries: pd.Series,
     yseries: pd.Series,
     cycle_index_series: pd.Series,
-    selected_cell_label=None) -> mpl.axes._axes.Axes:
+    selected_cell_label=None,
+) -> mpl.axes._axes.Axes:
     """
     Plot a scatter plot with marginal histograms for two features.
 
@@ -251,10 +214,10 @@ def scatterhist(
                 selected_cell_label=selected_cell_label)
 
             axplot.set_xlabel(
-                r"Capacity, $Q_\\textrm{dis}$ [Ah]",
+                r"Capacity, $Q_\\mathrm{dis}$ [Ah]",
                 fontsize=12)
             axplot.set_ylabel(
-                r"Voltage, $V_\\textrm{dis}$ [V]",
+                r"Voltage, $V_\\mathrm{dis}$ [V]",
                 fontsize=12)
 
             plt.show()
@@ -262,17 +225,24 @@ def scatterhist(
     min_cycle_count = cycle_index_series.min()
     max_cycle_count = cycle_index_series.max()
 
+    # Reset any global style changes (e.g. from seaborn) before plotting
+    bstyle.apply_style()
+
     # figsize=(width, height)
     fig = plt.figure(figsize=(7, 7))
 
-    # Reset the sns settings
-    mpl.rcParams.update(mpl.rcParamsDefault)
-    rcParams["text.usetex"] = USE_LATEX
-
     gs = fig.add_gridspec(
-        2, 2,  width_ratios=(4, 1), height_ratios=(1, 4),
-        left=0.1, right=0.9, bottom=0.1, top=0.9,
-        wspace=0.05, hspace=0.05)
+        2,
+        2,
+        width_ratios=(4, 1),
+        height_ratios=(1, 4),
+        left=0.1,
+        right=0.9,
+        bottom=0.1,
+        top=0.9,
+        wspace=0.05,
+        hspace=0.05,
+    )
 
     ax = fig.add_subplot(gs[1, 0])
     ax.scatter(
@@ -283,17 +253,14 @@ def scatterhist(
         c=cycle_index_series,
         vmin=min_cycle_count,
         vmax=max_cycle_count,
-        cmap=_color_map)
+        cmap=_color_map,
+    )
 
     xlabel = xseries.name
     ylabel = yseries.name
 
-    ax.set_xlabel(
-        xlabel,
-        fontsize=12)
-    ax.set_ylabel(
-        ylabel,
-        fontsize=12)
+    ax.set_xlabel(xlabel, fontsize=12)
+    ax.set_ylabel(ylabel, fontsize=12)
 
     ax.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
 
@@ -306,27 +273,23 @@ def scatterhist(
     ax_histx.axis("off")
 
     if selected_cell_label:
-        ax_histx.set_title(f"Cell {selected_cell_label}",
-            fontsize=12)
+        ax_histx.set_title(f"Cell {selected_cell_label}", fontsize=12)
 
     ax_histy = fig.add_subplot(gs[1, 1])
-    ax_histy.hist(
-        yseries,
-        bins=40,
-        orientation='horizontal',
-        color="grey")
+    ax_histy.hist(yseries, bins=40, orientation="horizontal", color="grey")
     ax_histy.tick_params(axis="y", labelleft=False)
     ax_histy.axis("off")
 
-
     return ax
+
 
 def plot_explain_scaling(
     df_scaled_capacity: pd.DataFrame,
     df_scaled_voltage: pd.DataFrame,
     selected_cell_label: str,
-    xoutlier: pd.Series=None,
-    youtlier: pd.Series=None):
+    xoutlier: pd.Series = None,
+    youtlier: pd.Series = None,
+):
     """
     Visualize statistical scaling transformations for a cell's cycles.
 
@@ -425,14 +388,11 @@ def plot_explain_scaling(
     min_cycle_count = df_scaled_capacity["cycle_index"].min()
     max_cycle_count = df_scaled_capacity["cycle_index"].max()
 
+    # Reset any global style changes (e.g. from seaborn) before plotting
+    bstyle.apply_style()
+
     # figsize=(width, height)
-    fig = plt.figure(figsize=(12,8))
-
-    # Reset the sns settings
-    mpl.rcParams.update(mpl.rcParamsDefault)
-    rcParams["text.usetex"] = USE_LATEX
-
-
+    fig = plt.figure(figsize=(12, 8))
 
     gs = fig.add_gridspec(2, 3, hspace=0.3, wspace=0.3)
 
@@ -448,15 +408,12 @@ def plot_explain_scaling(
         c=df_scaled_capacity["cycle_index"],
         vmin=min_cycle_count,
         vmax=max_cycle_count,
-        cmap=_color_map)
+        cmap=_color_map,
+    )
 
     ax1.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
-    ax1.set_xlabel(
-        "Capacity, Q [Ah]",
-        fontsize=12)
-    ax1.set_ylabel(
-        "Voltage, V [V]",
-        fontsize=12)
+    ax1.set_xlabel("Capacity, Q [Ah]", fontsize=12)
+    ax1.set_ylabel("Voltage, V [V]", fontsize=12)
 
     # plot scaled capacity-voltage curve ---------------------------
     ax2 = fig.add_subplot(gs[1])
@@ -470,15 +427,12 @@ def plot_explain_scaling(
         c=df_scaled_capacity["cycle_index"],
         vmin=min_cycle_count,
         vmax=max_cycle_count,
-        cmap=_color_map)
+        cmap=_color_map,
+    )
 
     ax2.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
-    ax2.set_xlabel(
-        "Scaled capacity [Ah]",
-        fontsize=12)
-    ax2.set_ylabel(
-        "Scaled voltage [V]",
-        fontsize=12)
+    ax2.set_xlabel("Scaled capacity [Ah]", fontsize=12)
+    ax2.set_ylabel("Scaled voltage [V]", fontsize=12)
 
     # plot voltage-capacity curve with detected outliers -----------
 
@@ -489,30 +443,22 @@ def plot_explain_scaling(
         df_scaled_capacity["discharge_capacity"],
         df_scaled_voltage["voltage"],
         s=10,
-        linestyle='dashed',
+        linestyle="dashed",
         marker="o",
         linewidth=1,
         c=df_scaled_capacity["cycle_index"],
         vmin=min_cycle_count,
         vmax=max_cycle_count,
-        cmap=_color_map)
+        cmap=_color_map,
+    )
 
     ax3.scatter(
-        xoutlier,
-        youtlier,
-        s=10,
-        linestyle='dashed',
-        marker="o",
-        linewidth=1,
-        c="black")
+        xoutlier, youtlier, s=10, linestyle="dashed", marker="o", linewidth=1, c="black"
+    )
 
     ax3.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
-    ax3.set_xlabel(
-        "Capacity, Q [Ah]",
-        fontsize=12)
-    ax3.set_ylabel(
-        "Voltage, V [V]",
-        fontsize=12)
+    ax3.set_xlabel("Capacity, Q [Ah]", fontsize=12)
+    ax3.set_ylabel("Voltage, V [V]", fontsize=12)
 
     # plot median square -------------------------------------------
     ax4 = fig.add_subplot(gs[3])
@@ -526,15 +472,12 @@ def plot_explain_scaling(
         c=df_scaled_capacity["cycle_index"],
         vmin=min_cycle_count,
         vmax=max_cycle_count,
-        cmap=_color_map)
+        cmap=_color_map,
+    )
 
     ax4.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
-    ax4.set_xlabel(
-        "Median square capacity [Ah\u00B2]",
-        fontsize=12)
-    ax4.set_ylabel(
-        "Median square voltage [V\u00B2]",
-        fontsize=12)
+    ax4.set_xlabel("Median square capacity [Ah\u00b2]", fontsize=12)
+    ax4.set_ylabel("Median square voltage [V\u00b2]", fontsize=12)
 
     # plot IQR --------------------------------------------------
 
@@ -549,15 +492,12 @@ def plot_explain_scaling(
         c=df_scaled_capacity["cycle_index"],
         vmin=min_cycle_count,
         vmax=max_cycle_count,
-        cmap=_color_map)
+        cmap=_color_map,
+    )
 
     ax5.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
-    ax5.set_xlabel(
-        "IQR capacity [Ah]",
-        fontsize=12)
-    ax5.set_ylabel(
-        "IQR voltage [V]",
-        fontsize=12)
+    ax5.set_xlabel("IQR capacity [Ah]", fontsize=12)
+    ax5.set_ylabel("IQR voltage [V]", fontsize=12)
 
     # plot median/IQR ratio --------------------------------------
     ax6 = fig.add_subplot(gs[5])
@@ -571,129 +511,78 @@ def plot_explain_scaling(
         c=df_scaled_capacity["cycle_index"],
         vmin=min_cycle_count,
         vmax=max_cycle_count,
-        cmap=_color_map)
+        cmap=_color_map,
+    )
 
     ax6.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
-    ax6.set_xlabel(
-        r"Median square capacity-IQR-ratio [Ah]",
-        fontsize=12)
-    ax6.set_ylabel(
-        r"Median square voltage-IQR-ratio [V]",
-        fontsize=12)
+    ax6.set_xlabel(r"Median square capacity-IQR-ratio [Ah]", fontsize=12)
+    ax6.set_ylabel(r"Median square voltage-IQR-ratio [V]", fontsize=12)
 
     # Create the colorbar -------------------------------------------
     # Map the colorbar to chosen colormap
-    smap = plt.cm.ScalarMappable(
-        cmap=_color_map)
+    smap = plt.cm.ScalarMappable(cmap=_color_map)
 
-    smap.set_clim(
-        vmin=min_cycle_count,
-        vmax=max_cycle_count)
+    smap.set_clim(vmin=min_cycle_count, vmax=max_cycle_count)
 
     # Create a common standalone colorbar axes for all subplots
     fig.subplots_adjust(right=0.82)
     # dimensions of the colorbar axes (left, bottom, width, height)
     cbar_axes = fig.add_axes([0.85, 0.15, 0.025, 0.7])
 
-    cbar = fig.colorbar(
-        smap,
-        cax=cbar_axes)
+    cbar = fig.colorbar(smap, cax=cbar_axes)
 
     cbar.ax.tick_params(labelsize=11)
     cbar.ax.set_ylabel(
-        'Number of cycles',
-        rotation=90,
-        labelpad=15,
-        fontdict = {"size":14})
+        "Number of cycles", rotation=90, labelpad=15, fontdict={"size": 14}
+    )
 
-    ax2.set_title("Statistical feature transformation for cell "
-                  + f"{selected_cell_label}\n", fontsize=14)
+    ax2.set_title(
+        "Statistical feature transformation for cell " + f"{selected_cell_label}\n",
+        fontsize=14,
+    )
 
     output_fig_filename = (
-        f"explain_feature_transformation_"
-        + selected_cell_label
-        + ".png")
+        f"explain_feature_transformation_" + selected_cell_label + ".png"
+    )
 
-    selected_cell_artifacts_dir = bconf.artifacts_output_dir(
-        selected_cell_label)
+    selected_cell_artifacts_dir = bconf.artifacts_output_dir(selected_cell_label)
 
-    fig_output_path = (
-        selected_cell_artifacts_dir.joinpath(output_fig_filename))
+    fig_output_path = selected_cell_artifacts_dir.joinpath(output_fig_filename)
 
-    plt.savefig(
-        fig_output_path,
-        dpi=200,
-        bbox_inches="tight")
+    plt.savefig(fig_output_path, dpi=200, bbox_inches="tight")
 
     plt.show()
 
-def compare_hist_limits(
-    df_variable,
-    df_norm_variable,
-    upper_limit,
-    lower_limit):
 
-    fig = plt.figure(figsize=(10,6))
+def compare_hist_limits(df_variable, df_norm_variable, upper_limit, lower_limit):
 
-    # Reset the sns settings
-    mpl.rcParams.update(mpl.rcParamsDefault)
-    rcParams["text.usetex"] = USE_LATEX
+    # Reset any global style changes (e.g. from seaborn) before plotting
+    bstyle.apply_style()
+
+    fig = plt.figure(figsize=(10, 6))
 
     gs = fig.add_gridspec(1, 2, wspace=0.2)
 
     ax1 = fig.add_subplot(gs[0])
-    ax1.hist(
-        df_variable,
-        bins=50,
-        color="salmon",
-        label="Data with outliers")
-    ax1.axvline(
-        x=lower_limit,
-        color="black",
-        linestyle="--",
-        label="IQR lower limit")
-    ax1.axvline(
-        x=upper_limit,
-        color="black",
-        linestyle="--",
-        label="IQR upper limit")
-    ax1.grid(
-        color="grey",
-        linestyle="-",
-        linewidth=0.25,
-        alpha=0.7)
+    ax1.hist(df_variable, bins=50, color="salmon", label="Data with outliers")
+    ax1.axvline(x=lower_limit, color="black", linestyle="--", label="IQR lower limit")
+    ax1.axvline(x=upper_limit, color="black", linestyle="--", label="IQR upper limit")
+    ax1.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
     ax1.legend()
 
     ax2 = fig.add_subplot(gs[1])
-    ax2.hist(
-        df_norm_variable,
-        bins=50,
-        color="salmon",
-        label="Data without outliers")
-    ax2.axvline(
-        x=lower_limit,
-        color="black",
-        linestyle="--",
-        label="IQR lower limit")
-    ax2.axvline(
-        x=upper_limit,
-        color="black",
-        linestyle="--",
-        label="IQR upper limit")
-    ax2.grid(
-        color="grey",
-        linestyle="-",
-        linewidth=0.25,
-        alpha=0.7)
+    ax2.hist(df_norm_variable, bins=50, color="salmon", label="Data without outliers")
+    ax2.axvline(x=lower_limit, color="black", linestyle="--", label="IQR lower limit")
+    ax2.axvline(x=upper_limit, color="black", linestyle="--", label="IQR upper limit")
+    ax2.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
     ax2.legend()
 
     return (ax1, ax2)
 
+
 def plot_quantiles(
-    xdata: pd.Series|np.ndarray,
-    ax: mpl.axes._axes.Axes,
-    fit=False,
-    validate=False) -> mpl.axes._axes.Axes:
+    xdata: pd.Series | np.ndarray, ax: mpl.axes._axes.Axes, fit=False, validate=False
+) -> mpl.axes._axes.Axes:
     """
     Adapt the probplot method from scipy stats to create the probability plot
     of a selected feature so that the feature distribution can be
@@ -753,10 +642,9 @@ def plot_quantiles(
     # Link:
     # https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.probplot.html#scipy.stats.probplot
 
-
     def _calc_uniform_order_statistic_medians(n):
         v = np.empty(n, dtype=np.float64)
-        v[-1] = 0.5**(1.0 / n)
+        v[-1] = 0.5 ** (1.0 / n)
         v[0] = 1 - v[-1]
         i = np.arange(2, n)
         v[1:-1] = (i - 0.3175) / (n + 0.365)
@@ -766,35 +654,20 @@ def plot_quantiles(
 
     osm = norm.ppf(osm_uniform)
     osr = np.sort(xdata)
-    slope, intercept, r_value, p_value, std_err = stats.linregress(osm,osr)
-    r_value_plot = np.around(r_value,2)
+    slope, intercept, r_value, p_value, std_err = stats.linregress(osm, osr)
+    r_value_plot = np.around(r_value, 2)
 
-    ax.scatter(
-        osm,
-        osr,
-        s=20,
-        marker="o",
-        color="orange")
-
+    ax.scatter(osm, osr, s=20, marker="o", color="orange")
 
     if fit:
-        ax.plot(
-            osm,
-            slope*osm + intercept,
-            color='black',
-            linewidth=3,
-            linestyle=":")
+        ax.plot(osm, slope * osm + intercept, color="black", linewidth=3, linestyle=":")
 
     # Compare adapted visualization method with scipy's implementation
     if validate:
         probplot(xdata, fit=True, plot=ax)
 
-    ax.set_xlabel(
-        r"Theoretical quantiles",
-        fontsize=12)
-    ax.set_ylabel(
-        r"Ordered values",
-        fontsize=12)
+    ax.set_xlabel(r"Theoretical quantiles", fontsize=12)
+    ax.set_ylabel(r"Ordered values", fontsize=12)
 
     ax.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
 
@@ -803,24 +676,28 @@ def plot_quantiles(
     textstr = f"R-square: {r_value_plot}"
 
     # properties for bbox
-    props = dict(boxstyle='round', facecolor='wheat', alpha=0.5)
+    props = dict(boxstyle="round", facecolor="wheat", alpha=0.5)
 
     # first 0.10 corresponds to the left-right alignment starting from left
     # second 0.95 corresponds to up-down alignment starting from bottom
     ax.text(
-        0.10, 0.95,
+        0.10,
+        0.95,
         textstr,
         transform=ax.transAxes,
         fontsize=12,
         # ha means left alignment of the text
-        ha="left", va='top',
-        bbox=props)
+        ha="left",
+        va="top",
+        bbox=props,
+    )
 
     return ax
 
+
 def plot_histogram_with_distribution_fit(
-    df_variable: Union[pd.Series, np.ndarray],
-    method="norm") -> mpl.axes._axes.Axes:
+    df_variable: Union[pd.Series, np.ndarray], method="norm"
+) -> mpl.axes._axes.Axes:
     """
     Plot a histogram of feature values with fitted distribution overlay.
 
@@ -852,7 +729,7 @@ def plot_histogram_with_distribution_fit(
                 method="norm")
 
             axplot.set_xlabel(
-                r"$\Delta V_\\textrm{scaled,max,cyc}\\;\\textrm{[V]}$",
+                r"$\\Delta V_\\mathrm{scaled,max,cyc}\\;\\mathrm{[V]}$",
                 fontsize=12)
 
             axplot.set_ylabel('Probability', fontsize=12)
@@ -865,7 +742,7 @@ def plot_histogram_with_distribution_fit(
                 method="lognorm")
 
             axplot.set_xlabel(
-                r"$\Delta Q_\\textrm{scaled,max,cyc}\\;\\textrm{[V]}$",
+                r"$\\Delta Q_\\mathrm{scaled,max,cyc}\\;\\mathrm{[V]}$",
                 fontsize=12)
 
             axplot.set_ylabel('Probability', fontsize=12)
@@ -881,11 +758,8 @@ def plot_histogram_with_distribution_fit(
         - For ``"norm"`` fitting, see ``scipy.stats.norm.fit``.
         - For ``"lognorm"`` fitting, see ``scipy.stats.lognorm.fit``.
     """
-    # Reset the sns settings
-    # from confusion matrix
-    import matplotlib as mpl
-    mpl.rcParams.update(mpl.rcParamsDefault)
-    rcParams["text.usetex"] = USE_LATEX
+    # Reset any global style changes (e.g. from seaborn) before plotting
+    bstyle.apply_style()
 
     # fit normal distribution
     if method == "norm":
@@ -898,18 +772,12 @@ def plot_histogram_with_distribution_fit(
         # fit lognormal distribution
         lognorm_param = stats.lognorm.fit(df_variable)
         pdf_dist = stats.lognorm.pdf(
-            df_variable,
-            lognorm_param[0],
-            lognorm_param[1],
-            lognorm_param[2])
+            df_variable, lognorm_param[0], lognorm_param[1], lognorm_param[2]
+        )
 
         fig_label = "Lognormal distribution fit"
 
     fig, ax = plt.subplots(figsize=(8, 4))
-
-    # Reset the sns settings
-    mpl.rcParams.update(mpl.rcParamsDefault)
-    rcParams["text.usetex"] = USE_LATEX
 
     # bins = auto
     # Minimum bin width between the ‘sturges’ and ‘fd’ estimators.
@@ -923,28 +791,88 @@ def plot_histogram_with_distribution_fit(
     # (density = counts / (sum(counts) * np.diff(bins))),
     # so that the area under the histogram integrates to 1
     # See Ref [1]
-    ax.hist(
-        df_variable,
-        bins='auto',
-        density=True,
-        color="salmon")
+    ax.hist(df_variable, bins="auto", density=True, color="salmon")
 
-    ax.scatter(
-        df_variable,
-        pdf_dist,
-        c="black",
-        label=fig_label)
+    ax.scatter(df_variable, pdf_dist, c="black", label=fig_label)
 
-    ax.legend(
-        loc="upper right",
-        fontsize=12)
+    ax.legend(loc="upper right", fontsize=12)
 
     ax.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
 
     return ax
 
-def calculate_bubble_size_ratio(
-    df_variable: pd.Series|np.ndarray) -> pd.Series:
+
+def calculate_robust_bubble_size_ratio(
+    df_variable: pd.Series | np.ndarray,
+    mad_factor: float | None = None,
+    ddof: int = 1,
+) -> pd.Series:
+    """Score a feature with the median and a scaled MAD.
+
+    The robust score is ``(x - median) / (mad_factor * MAD)``. By default
+    ``mad_factor`` is estimated from the data with the same method as the
+    repo's MAD outlier detection (``osbad.stats._calculate_mad_factor``):
+    the reciprocal of the 75th percentile of the feature's z-scores. Pass a
+    fixed value instead, e.g. ``1.4826`` for Gaussian data.
+
+    Args:
+        df_variable (pd.Series | np.ndarray): Feature values per cycle.
+        mad_factor (float | None, optional): Scaling factor for the MAD.
+            Defaults to None (estimated from the data).
+        ddof (int, optional): Delta degrees of freedom for the standard
+            deviation used to estimate ``mad_factor``. Defaults to 1.
+
+    Returns:
+        pd.Series: Robust score of each value (same index as the input
+        if a Series is given).
+
+    Example:
+        >>> scores = calculate_robust_bubble_size_ratio(
+        ...     pd.Series([1.0, 2.0, 3.0, 4.0, 100.0]),
+        ...     mad_factor=1.0)
+        Feature median: 3.0
+        MAD factor: 1.0
+        MAD: 1.0
+        Scaled MAD (MAD factor * MAD): 1.0
+        **********************************************************************
+        >>> float(scores.iloc[-1])
+        97.0
+    """
+    variable = pd.Series(df_variable, dtype=float)
+
+    median_var = variable.median()
+    abs_dev = (variable - median_var).abs()
+    mad_var = abs_dev.median()
+
+    if mad_factor is None:
+        mad_factor = bstats._calculate_mad_factor(variable, ddof)
+
+    # The estimated factor is infinite if the 75th percentile of the
+    # z-scores is exactly zero
+    if not np.isfinite(mad_factor):
+        print("MAD factor is not finite; using 1.4826 (Gaussian) instead.")
+        mad_factor = 1.4826
+
+    # More than half the values equal the median: use the mean absolute
+    # deviation instead of the median absolute deviation
+    if mad_var == 0:
+        mad_var = abs_dev.mean()
+
+    scaled_mad = mad_factor * mad_var
+
+    print(f"Feature median: {median_var}")
+    print(f"MAD factor: {mad_factor}")
+    print(f"MAD: {mad_var}")
+    print(f"Scaled MAD (MAD factor * MAD): {scaled_mad}")
+    print("*" * 70)
+
+    if scaled_mad == 0:
+        return pd.Series(0.0, index=variable.index)
+
+    return (variable - median_var) / scaled_mad
+
+
+def calculate_bubble_size_ratio(df_variable: pd.Series | np.ndarray) -> pd.Series:
     """
     Calculate the bubble size of the feature in the bubble plot depending
     on the anomaly score by using the feature standardization method.
@@ -962,7 +890,7 @@ def calculate_bubble_size_ratio(
                 df_variable=df_max_dQ["max_diff_dQ"])
 
             df_bubble_size_dV = bviz.calculate_bubble_size_ratio(
-                df_variable=df_max_dV["max_diff"])
+                df_variable=df_max_dV["max_diff_dV"])
     """
 
     mean_var = np.mean(df_variable)
@@ -976,20 +904,22 @@ def calculate_bubble_size_ratio(
 
     std_var = np.std(df_variable, ddof=1)
     print(f"Feature std: {std_var}")
-    print("*"*70)
+    print("*" * 70)
 
-    scaling_ratio = (df_variable - mean_var)/(std_var)
+    scaling_ratio = (df_variable - mean_var) / (std_var)
 
     return scaling_ratio
+
 
 def plot_bubble_chart(
     xseries: pd.Series,
     yseries: pd.Series,
-    bubble_size: np.ndarray|pd.Series,
-    unique_cycle_count: np.ndarray|pd.Series=None,
-    cycle_outlier_idx_label: np.ndarray=None,
-    square_grid:bool =False,
-    textbox_position: str = "inside") -> mpl.axes._axes.Axes:
+    bubble_size: np.ndarray | pd.Series,
+    unique_cycle_count: np.ndarray | pd.Series = None,
+    cycle_outlier_idx_label: np.ndarray = None,
+    square_grid: bool = False,
+    textbox_position: str = "inside",
+) -> mpl.axes._axes.Axes:
     """
     Plot the bubble chart of each feature with scalable bubble size ratio
     depending on the anomaly score.
@@ -1032,10 +962,10 @@ def plot_bubble_chart(
             f"Cell {selected_cell_label}", fontsize=13)
 
         axplot.set_xlabel(
-            r"$\\log(\\Delta Q_\\textrm{scaled,max,cyc)}\\;\\textrm{[Ah]}$",
+            r"$\\log(\\Delta Q_\\mathrm{scaled,max,cyc)}\\;\\mathrm{[Ah]}$",
             fontsize=12)
         axplot.set_ylabel(
-            r"$\\log(\\Delta V_\\textrm{scaled,max,cyc})\\;\\textrm{[V]}$",
+            r"$\\log(\\Delta V_\\mathrm{scaled,max,cyc})\\;\\mathrm{[V]}$",
             fontsize=12)
 
         output_fig_filename = (
@@ -1053,22 +983,17 @@ def plot_bubble_chart(
 
         plt.show()
     """
-    mpl.rcParams.update(mpl.rcParamsDefault)
-    rcParams["text.usetex"] = USE_LATEX
+    bstyle.apply_style()
 
-    fig, ax = plt.subplots(1,1)
+    fig, ax = plt.subplots(1, 1)
 
     if isinstance(xseries, np.ndarray):
         xseries = pd.Series(xseries)
 
     # scatterplot for all data
     ax.scatter(
-        xseries,
-        yseries,
-        s=np.abs(bubble_size)*100,
-        alpha=0.5,
-        marker="o",
-        c="salmon")
+        xseries, yseries, s=np.abs(bubble_size) * 100, alpha=0.5, marker="o", c="salmon"
+    )
 
     if unique_cycle_count is not None:
 
@@ -1090,46 +1015,48 @@ def plot_bubble_chart(
                     print(f"Potential anomalous cycle: {cycle}")
                     print(f"x-position of the text: {xseries[int(cycle)]}")
                     print(f"y-position of the text: {yseries[int(cycle)]}")
-                    print("-"*70)
+                    print("-" * 70)
                     ax.text(
                         # x-position of the text
-                        x = xseries[int(cycle)],
+                        x=xseries[int(cycle)],
                         # y-position of the text
-                        y = yseries[int(cycle)],
+                        y=yseries[int(cycle)],
                         # text-string is the cycle number
-                        s = unique_cycle_count[int(cycle)],
-                        horizontalalignment='center',
-                        size='medium',
-                        color='black',
-                        weight='bold')
+                        s=unique_cycle_count[int(cycle)],
+                        horizontalalignment="center",
+                        size="medium",
+                        color="black",
+                        weight="bold",
+                    )
 
             # properties for bbox
-            props = dict(
-                boxstyle='round',
-                facecolor='wheat',
-                alpha=0.5)
+            props = dict(boxstyle="round", facecolor="wheat", alpha=0.5)
 
             # Create textbox to annotate anomalous cycle
-            textstr = '\n'.join((
-                r"Anomalous cycles:",
-                f"{cycle_outlier_idx_label}"))
+            textstr = "\n".join((r"Anomalous cycles:", f"{cycle_outlier_idx_label}"))
 
             if textbox_position == "inside":
                 ax.text(
-                    0.75, 0.95,
+                    0.75,
+                    0.95,
                     textstr,
                     transform=ax.transAxes,
                     fontsize=12,
-                    ha="center", va='top',
-                    bbox=props)
+                    ha="center",
+                    va="top",
+                    bbox=props,
+                )
             else:
                 ax.text(
-                    0.5, -0.15,
+                    0.5,
+                    -0.15,
                     textstr,
                     transform=ax.transAxes,
                     fontsize=12,
-                    ha="center", va='top',
-                    bbox=props)
+                    ha="center",
+                    va="top",
+                    bbox=props,
+                )
 
     ax.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
 
@@ -1155,18 +1082,20 @@ def plot_bubble_chart(
 
         # (max_ax + stepsize) to include endpoint for np.arange
         stepsize = 1
-        xticks = np.arange(min_ax, max_ax+stepsize, stepsize)
-        yticks = np.arange(min_ax, max_ax+stepsize, stepsize)
+        xticks = np.arange(min_ax, max_ax + stepsize, stepsize)
+        yticks = np.arange(min_ax, max_ax + stepsize, stepsize)
 
         ax.set_xticks(xticks)
         ax.set_yticks(yticks)
 
     return ax
 
+
 def plot_multiple_outlier_cycles(
     df_selected_cell: pd.DataFrame,
     potential_outlier_cycles: list,
-    selected_cell_label: str) -> None:
+    selected_cell_label: str,
+) -> None:
     """
     Plot and annotate multiple potential outlier cycles.
 
@@ -1200,11 +1129,8 @@ def plot_multiple_outlier_cycles(
                 selected_cell_label=selected_cell_label)
     """
 
-    # Reset the sns settings
-    # from confusion matrix
-    import matplotlib as mpl
-    mpl.rcParams.update(mpl.rcParamsDefault)
-    rcParams["text.usetex"] = USE_LATEX
+    # Reset any global style changes (e.g. from seaborn) before plotting
+    bstyle.apply_style()
 
     total_subplot = len(potential_outlier_cycles)
 
@@ -1220,38 +1146,33 @@ def plot_multiple_outlier_cycles(
     print(f"Total subplot: {total_subplot}")
     print(f"Total rows: {total_rows}")
     print(f"Total columns: {total_cols}")
-    print("*"*70)
+    print("*" * 70)
 
     # figsize = (width, height)
-    fig = plt.figure(figsize=(
-        4*total_cols,
-        4*total_rows))
+    fig = plt.figure(figsize=(4 * total_cols, 4 * total_rows))
 
     # 1 row, columns depending on number of potential outlier cycles
     gs = fig.add_gridspec(total_rows, total_cols, hspace=0.2, wspace=0.2)
     axs = {}
 
     # properties for bbox
-    props = dict(
-        boxstyle='round',
-        facecolor='wheat',
-        alpha=0.5)
+    props = dict(boxstyle="round", facecolor="wheat", alpha=0.5)
 
     color_map = mpl.colormaps.get_cmap("Spectral_r")
 
-
     for outlier_cycle_idx in range(len(potential_outlier_cycles)):
 
-        print("Plot outlier cycle: "
-              + f"{potential_outlier_cycles[outlier_cycle_idx]}")
+        print("Plot outlier cycle: " + f"{potential_outlier_cycles[outlier_cycle_idx]}")
 
         # select a specific cell that matches the cell index
         df_check_outlier = df_selected_cell[
-            (df_selected_cell["cycle_index"]
-            == potential_outlier_cycles[outlier_cycle_idx])]
+            (
+                df_selected_cell["cycle_index"]
+                == potential_outlier_cycles[outlier_cycle_idx]
+            )
+        ]
 
-        potential_outlier_cycle_index = (
-            df_check_outlier["cycle_index"].unique())
+        potential_outlier_cycle_index = df_check_outlier["cycle_index"].unique()
 
         # Create a new axis for each subplot loop
         axs[outlier_cycle_idx] = fig.add_subplot(gs[outlier_cycle_idx])
@@ -1268,7 +1189,8 @@ def plot_multiple_outlier_cycles(
             c=df_selected_cell["cycle_index"],
             vmin=0,
             vmax=max_cycle_count,
-            cmap=color_map)
+            cmap=color_map,
+        )
 
         # scatterplot to highlight outliers
         axs[outlier_cycle_idx].scatter(
@@ -1276,42 +1198,36 @@ def plot_multiple_outlier_cycles(
             df_check_outlier["voltage"],
             s=10,
             marker="o",
-            c="black")
+            c="black",
+        )
 
         # Create a grid for all subplots
         axs[outlier_cycle_idx].grid(
-            color="grey",
-            linestyle="-",
-            linewidth=0.25,
-            alpha=0.7)
+            color="grey", linestyle="-", linewidth=0.25, alpha=0.7
+        )
 
         # Create textbox to annotate anomalous cycle
-        textstr = '\n'.join((
-            "Anomalous cycle:",
-            f"{potential_outlier_cycle_index}"))
+        textstr = "\n".join(("Anomalous cycle:", f"{potential_outlier_cycle_index}"))
 
         # first 0.95 corresponds to the left right alignment
         # starting from left
         # second 0.95 corresponds to up down alignment
         # starting from bottom
         axs[outlier_cycle_idx].text(
-            0.95, 0.95,
+            0.95,
+            0.95,
             textstr,
             transform=axs[outlier_cycle_idx].transAxes,
             fontsize=9,
             # ha means right alignment of the text
-            ha="right", va='top',
-            bbox=props)
+            ha="right",
+            va="top",
+            bbox=props,
+        )
 
     # Create common x-axis and y-axis
-    fig.supxlabel(
-        "Discharge capacity [Ah]",
-        y=-0.02,
-        fontsize=14)
-    fig.supylabel(
-        "Discharge voltage [V]",
-        x=ylabel_offset,
-        fontsize=14)
+    fig.supxlabel("Discharge capacity [Ah]", y=-0.02, fontsize=14)
+    fig.supylabel("Discharge voltage [V]", x=ylabel_offset, fontsize=14)
 
     # Create a common standalone colorbar axes for all subplots
     fig.subplots_adjust(right=0.82)
@@ -1319,47 +1235,32 @@ def plot_multiple_outlier_cycles(
     # dimensions of the colorbar axes (left, bottom, width, height)
     cbar_axes = fig.add_axes([0.85, 0.15, 0.025, 0.7])
 
-    smap = plt.cm.ScalarMappable(
-        cmap=color_map)
+    smap = plt.cm.ScalarMappable(cmap=color_map)
 
     # vmax is determined by the max cycles from all cells
-    smap.set_clim(
-        vmin=0,
-        vmax=max_cycle_count)
+    smap.set_clim(vmin=0, vmax=max_cycle_count)
 
-    cbar = fig.colorbar(
-        smap,
-        cax=cbar_axes)
+    cbar = fig.colorbar(smap, cax=cbar_axes)
 
     cbar.ax.tick_params(labelsize=11)
     cbar.ax.set_ylabel(
-        'Max number of cycles',
-        rotation=90,
-        labelpad=15,
-        fontdict = {"size":14})
+        "Max number of cycles", rotation=90, labelpad=15, fontdict={"size": 14}
+    )
 
-    output_fig_filename = (
-        "evaluate_potential_outliers_"
-        + selected_cell_label
-        + ".png")
+    output_fig_filename = "evaluate_potential_outliers_" + selected_cell_label + ".png"
 
-    selected_cell_artifacts_dir = bconf.artifacts_output_dir(
-        selected_cell_label)
+    selected_cell_artifacts_dir = bconf.artifacts_output_dir(selected_cell_label)
 
-    fig_output_path = (
-        selected_cell_artifacts_dir.joinpath(output_fig_filename))
+    fig_output_path = selected_cell_artifacts_dir.joinpath(output_fig_filename)
 
-    plt.savefig(
-        fig_output_path,
-        dpi=200,
-        bbox_inches="tight")
+    plt.savefig(fig_output_path, dpi=200, bbox_inches="tight")
 
     plt.show()
 
+
 def plot_single_outlier_cycle(
-    df_selected_cell: pd.DataFrame,
-    selected_cycle_index: int,
-    selected_cell_label: str):
+    df_selected_cell: pd.DataFrame, selected_cycle_index: int, selected_cell_label: str
+):
     """
     Plot and annotate a single cycle as a potential outlier.
 
@@ -1392,16 +1293,13 @@ def plot_single_outlier_cycle(
                 selected_cycle_index=147,
                 selected_cell_label=selected_cell_label)
     """
-    # Reset the sns settings
-    # from confusion matrix
-    import matplotlib as mpl
-    mpl.rcParams.update(mpl.rcParamsDefault)
-    rcParams["text.usetex"] = USE_LATEX
-
+    # Reset any global style changes (e.g. from seaborn) before plotting
+    bstyle.apply_style()
 
     # Check if specific cycle are anomalous or not
     df_check_outlier = df_selected_cell[
-        (df_selected_cell["cycle_index"] == selected_cycle_index)]
+        (df_selected_cell["cycle_index"] == selected_cycle_index)
+    ]
 
     check_outlier_cycle_index = df_check_outlier["cycle_index"].unique()
 
@@ -1411,55 +1309,44 @@ def plot_single_outlier_cycle(
         yseries=df_selected_cell["voltage"],
         cycle_index_series=df_selected_cell["cycle_index"],
         xoutlier=df_check_outlier["discharge_capacity"],
-        youtlier=df_check_outlier["voltage"])
+        youtlier=df_check_outlier["voltage"],
+    )
 
-    axplot.set_xlabel(
-        "Discharge capacity [Ah]",
-        fontsize=12)
-    axplot.set_ylabel(
-        "Discharge voltage [V]",
-        fontsize=12)
+    axplot.set_xlabel("Discharge capacity [Ah]", fontsize=12)
+    axplot.set_ylabel("Discharge voltage [V]", fontsize=12)
 
-    axplot.set_title(f"Cell {selected_cell_label}",
-                    fontsize=12)
+    axplot.set_title(f"Cell {selected_cell_label}", fontsize=12)
 
     # Create textbox to annotate anomalous cycle
-    textstr = '\n'.join((
-        "Potential anomalous cycle:",
-        f"{check_outlier_cycle_index}"))
+    textstr = "\n".join(("Potential anomalous cycle:", f"{check_outlier_cycle_index}"))
 
     # properties for bbox
-    props = dict(
-        boxstyle='round',
-        facecolor='wheat',
-        alpha=0.5)
+    props = dict(boxstyle="round", facecolor="wheat", alpha=0.5)
 
     # first 0.95 corresponds to the left right alignment starting from left
     # second 0.95 corresponds to up down alignment starting from bottom
     axplot.text(
-        0.95, 0.95,
+        0.95,
+        0.95,
         textstr,
         transform=axplot.transAxes,
         fontsize=12,
         # ha means right alignment of the text
-        ha="right", va='top',
-        bbox=props)
+        ha="right",
+        va="top",
+        bbox=props,
+    )
 
     output_fig_filename = (
         f"evaluate_potential_outlier_cycle_{selected_cycle_index}_"
         + selected_cell_label
-        + ".png")
+        + ".png"
+    )
 
-    selected_cell_artifacts_dir = bconf.artifacts_output_dir(
-        selected_cell_label)
+    selected_cell_artifacts_dir = bconf.artifacts_output_dir(selected_cell_label)
 
-    fig_output_path = (
-        selected_cell_artifacts_dir.joinpath(output_fig_filename))
+    fig_output_path = selected_cell_artifacts_dir.joinpath(output_fig_filename)
 
-    plt.savefig(
-        fig_output_path,
-        dpi=200,
-        bbox_inches="tight")
-
+    plt.savefig(fig_output_path, dpi=200, bbox_inches="tight")
 
     plt.show()

@@ -61,14 +61,12 @@ from statistics import mode
 from typing import Any, Callable, Dict, List, Literal, Tuple, Union, Optional
 
 # Third-party libraries
-from dotenv import load_dotenv
 import pandas as pd
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 from collections import Counter
 import optuna
-from matplotlib import rcParams
 import pyod
 import torch
 from pyod.models.auto_encoder import AutoEncoder
@@ -86,25 +84,6 @@ os.environ["CUDA_VISIBLE_DEVICES"] = ""
 import osbad.config as bconf
 from osbad.config import CustomFormatter
 from osbad.model import ModelRunner
-
-# Load environment variables from the .env file in the project root directory
-# The .env file is optional: if it is not found, environment-based settings
-# (e.g. LaTeX rendering) simply fall back to their defaults.
-try:
-    ROOT_DIR = bconf.find_repo_root(".env")
-    PATH_TO_ENV_VARIABLE = (ROOT_DIR.joinpath(".env"))
-    load_dotenv(PATH_TO_ENV_VARIABLE)
-except FileNotFoundError:
-    pass
-
-# Check if LaTeX rendering is enabled via environment variable
-# Set global variable to control rcParams["text.usetex"] throughout the module
-USE_LATEX = os.getenv("USE_LATEX_FOR_FIG") == "True"
-
-if not USE_LATEX:
-    plt.rcParams['mathtext.fontset'] = 'dejavusans'
-
-rcParams["text.usetex"] = USE_LATEX
 
 # Initiate logging for methods --------------------------------------------
 

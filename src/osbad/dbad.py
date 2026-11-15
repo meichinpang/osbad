@@ -43,6 +43,7 @@ from matplotlib import cm
 
 # libraries for distance based anomaly detection
 from scipy.spatial import distance
+import osbad.plotstyle as bstyle
 from osbad.stats import (_compute_mad_outliers, _compute_sd_outliers,
 _compute_modified_z_outliers)
 
@@ -245,6 +246,8 @@ def plot_hist_distance(distance: np.ndarray,
         histogram plot.
     """
 
+    bstyle.apply_style()
+
     fig, ax = plt.subplots(figsize=(8,5))
 
     ax.hist(distance, color="b",
@@ -384,6 +387,8 @@ def plot_distance_score_map(
     zz_grid_dist = meshgrid_distance.reshape(xx.shape)
 
     selected_colormap = cm.RdBu_r
+
+    bstyle.apply_style()
 
     fig, ax = plt.subplots(figsize=(8,5))
 

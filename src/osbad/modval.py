@@ -25,16 +25,13 @@ Key features:
         import osbad.modval as modval
 """
 # Standard library
-import os
 from typing import Union
-from dotenv import load_dotenv
 
 # Third-party libraries
 import pandas as pd
 import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib import rcParams
 from scipy.stats import t
 from sklearn.metrics import (
     accuracy_score,
@@ -46,25 +43,7 @@ from sklearn.metrics import (
 )
 
 # Custom osbad library
-import osbad.config as bconf
-
-# Load environment variables from the .env file in the project root directory
-# The .env file is optional: if it is not found, environment-based settings
-# (e.g. LaTeX rendering) simply fall back to their defaults.
-try:
-    ROOT_DIR = bconf.find_repo_root(".env")
-    PATH_TO_ENV_VARIABLE = (ROOT_DIR.joinpath(".env"))
-    load_dotenv(PATH_TO_ENV_VARIABLE)
-except FileNotFoundError:
-    pass
-
-# Check if LaTeX rendering is enabled via environment variable
-USE_LATEX = os.getenv("USE_LATEX_FOR_FIG") == "True"
-
-if not USE_LATEX:
-    plt.rcParams['mathtext.fontset'] = 'dejavusans'
-
-rcParams["text.usetex"] = USE_LATEX
+import osbad.plotstyle as bstyle
 
 
 def evaluate_pred_outliers(
@@ -178,7 +157,7 @@ def generate_confusion_matrix(
                 y_true=np.array(df_eval_outlier_sd_dV["true_outlier"]),
                 y_pred=np.array(df_eval_outlier_sd_dV["pred_outlier"]))
 
-            fig_title=(r"SD on $\\Delta V_\\textrm{scaled,max,cyc}$\\newline")
+            fig_title=(r"SD on $\\Delta V_\\mathrm{scaled,max,cyc}$")
             axplot.set_title(fig_title + "\\n", fontsize=16)
 
             plt.show()
@@ -193,13 +172,15 @@ def generate_confusion_matrix(
 
     conf_matrix = confusion_matrix(y_true, y_pred)
 
+    bstyle.apply_style()
+
     fig, ax = plt.subplots(figsize=(6,4))
     sns.set(font_scale=0.8)
 
     group_names = ["True Neg", "False Pos", "False Neg", "True Pos"]
     group_counts = ["{0:0.0f}".format(value) for value in
         conf_matrix.flatten()]
-    pct_symbol = "\\%" if USE_LATEX else r"%"
+    pct_symbol = bstyle.escape_text("%")
     group_pct = [str(np.round(value,2)) + pct_symbol for
         value in (conf_matrix.flatten()/np.sum(conf_matrix))*100]
 
