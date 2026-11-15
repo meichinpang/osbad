@@ -1,0 +1,9 @@
+# Figure style settings for the OSBAD project (see src/osbad/plotstyle.py).
+# The USE_LATEX_FOR_FIG environment variable, if set, overrides this file.
+
+# Controls LaTeX rendering in figures:
+#   auto  - use LaTeX if it is installed and not running on Databricks,
+#           otherwise fall back to Matplotlib's built-in mathtext renderer
+#   true  - request LaTeX (falls back with a warning if LaTeX is missing)
+#   false - never use LaTeX
+use_latex_for_fig: auto
