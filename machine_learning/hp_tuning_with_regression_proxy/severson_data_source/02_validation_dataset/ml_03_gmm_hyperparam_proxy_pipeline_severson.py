@@ -5,6 +5,10 @@ from pathlib import Path
 # Third-party libraries
 import duckdb
 import pandas as pd
+import matplotlib
+
+# Figures are only saved; Tk crashes when worker threads collect its figures
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import optuna
@@ -13,9 +17,13 @@ import optuna
 import osbad.config as bconf
 import osbad.hyperparam as hp
 import osbad.modval as modval
+import osbad.plotstyle as bstyle
 import osbad.viz as bviz
 from osbad.database import BenchDB
 from osbad.model import ModelRunner
+
+# Apply the shared figure style: LaTeX if available, otherwise mathtext
+bstyle.apply_style()
 
 
 # ---------------------------------------------------------------------------
@@ -37,9 +45,9 @@ DB_DIR = bconf.DB_DIR
 # "osbad/database/train_dataset_severson.db"
 db_filepath = DB_DIR.joinpath("train_dataset_severson.db")
 
-# Define the filepath to ``train_features_severson.db``
-# "osbad/database/train_features_severson.db"
-db_features_filepath = DB_DIR.joinpath("train_features_severson.db")
+# Define the filepath to ``train_features_severson_improved.db``
+# "osbad/database/train_features_severson_improved.db"
+db_features_filepath = DB_DIR.joinpath("train_features_severson_improved.db")
 
 # Create a DuckDB connection
 con = duckdb.connect(
@@ -374,22 +382,17 @@ if __name__ == "__main__":
 
         # -------------------------------------------------------------------
         # Plot the bubble chart and label the true outliers
-        # Calculate the bubble size ratio for plotting
-        df_bubble_size_dQ = bviz.calculate_bubble_size_ratio(
-            df_variable=df_features_per_cell["max_diff_dQ"])
-
-        df_bubble_size_dV = bviz.calculate_bubble_size_ratio(
-            df_variable=df_features_per_cell["max_diff_dV"])
-
-        bubble_size = (
-            np.abs(df_bubble_size_dV)
-            * np.abs(df_bubble_size_dQ))
+        # Robust bubble size from median and flexible MAD scores
+        bubble_size_robust = bviz.calculate_robust_bubble_size(
+            df_features_per_cell["max_diff_dQ"],
+            df_features_per_cell["max_diff_dV"],
+            mad_factor=None)
 
         # Plot the bubble chart and label the outliers
         axplot = bviz.plot_bubble_chart(
             xseries=df_features_per_cell["log_max_diff_dQ"],
             yseries=df_features_per_cell["log_max_diff_dV"],
-            bubble_size=bubble_size,
+            bubble_size=bubble_size_robust,
             unique_cycle_count=unique_cycle_count,
             cycle_outlier_idx_label=true_outlier_cycle_index)
 
