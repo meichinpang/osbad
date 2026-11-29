@@ -380,13 +380,15 @@ class BenchDB:
         Example:
             .. code-block::
 
-                # Define the filepath to ``train_features_severson.db``
-                # DuckDB instance.
-                # osbad/database/train_features_severson.db
+                # Define the filepath to
+                # ``train_features_severson_improved.db`` DuckDB instance.
+                # osbad/database/train_features_severson_improved.db
                 db_features_filepath = (
                     Path.cwd()
                     .parent.parent.parent
-                    .joinpath("database","train_features_severson.db"))
+                    .joinpath(
+                        "database",
+                        "train_features_severson_improved.db"))
 
                 # Load only the training features dataset
                 df_features_per_cell = benchdb.load_features_db(

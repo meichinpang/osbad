@@ -872,6 +872,64 @@ def calculate_robust_bubble_size_ratio(
     return (variable - median_var) / scaled_mad
 
 
+def calculate_robust_bubble_size(
+    *features: pd.Series | np.ndarray,
+    mad_factor: float | None = None,
+    min_marker_area: float = 5,
+    max_marker_area: float = 800,
+) -> pd.Series:
+    """Bubble size for ``plot_bubble_chart`` from robust feature scores.
+
+    The absolute robust scores (median and MAD) of all given features are
+    multiplied, compressed with ``log1p`` (keeps the ranking) and mapped to
+    a marker area between ``min_marker_area`` and ``max_marker_area`` in
+    points^2. The area is divided by 100 because ``plot_bubble_chart`` draws
+    ``marker area = bubble_size * 100``.
+
+    Args:
+        *features (pd.Series | np.ndarray): One or more features per cycle
+            with the same length, e.g. ``max_diff_dQ`` and ``max_diff_dV``.
+        mad_factor (float | None, optional): Scaling factor for the MAD,
+            passed to ``calculate_robust_bubble_size_ratio``. Defaults to
+            None (flexible MAD estimated from each feature).
+        min_marker_area (float, optional): Marker area of the least unusual
+            cycle in points^2. Defaults to 5.
+        max_marker_area (float, optional): Marker area of the most unusual
+            cycle in points^2. Defaults to 800.
+
+    Returns:
+        pd.Series: Bubble size per cycle (same index as the first feature
+        if a Series is given).
+
+    Example:
+        >>> bubble_size = calculate_robust_bubble_size(
+        ...     pd.Series([1.0, 2.0, 3.0, 4.0, 100.0]),
+        ...     mad_factor=1.0)
+        Feature median: 3.0
+        MAD factor: 1.0
+        MAD: 1.0
+        Scaled MAD (MAD factor * MAD): 1.0
+        **********************************************************************
+        >>> bubble_size.round(2).tolist()
+        [1.95, 1.25, 0.05, 1.25, 8.0]
+    """
+    robust_score = np.ones(len(features[0]))
+    for feature in features:
+        robust_ratio = calculate_robust_bubble_size_ratio(
+            df_variable=feature, mad_factor=mad_factor
+        )
+        robust_score = robust_score * np.abs(robust_ratio.to_numpy())
+
+    log_score = np.log1p(robust_score)
+    marker_area = min_marker_area + (max_marker_area - min_marker_area) * (
+        log_score / max(log_score.max(), np.finfo(float).eps)
+    )
+
+    index = features[0].index if isinstance(features[0], pd.Series) else None
+
+    return pd.Series(marker_area / 100, index=index)
+
+
 def calculate_bubble_size_ratio(df_variable: pd.Series | np.ndarray) -> pd.Series:
     """
     Calculate the bubble size of the feature in the bubble plot depending
