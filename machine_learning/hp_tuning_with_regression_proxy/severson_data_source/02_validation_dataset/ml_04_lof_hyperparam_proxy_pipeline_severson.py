@@ -383,11 +383,28 @@ if __name__ == "__main__":
 
         # -------------------------------------------------------------------
         # Plot the bubble chart and label the true outliers
-        # Robust bubble size from median and flexible MAD scores
-        bubble_size_robust = bviz.calculate_robust_bubble_size(
+        # Robust score of each feature from median and flexible MAD
+        robust_ratio_dQ = bviz.calculate_robust_bubble_size_ratio(
             df_features_per_cell["max_diff_dQ"],
+            mad_factor=None)
+
+        robust_ratio_dV = bviz.calculate_robust_bubble_size_ratio(
             df_features_per_cell["max_diff_dV"],
             mad_factor=None)
+
+        robust_score = np.abs(robust_ratio_dQ) * np.abs(robust_ratio_dV)
+
+        # Compress with log1p (keeps the ranking) and map to a marker area
+        # in points^2; plot_bubble_chart draws area = bubble_size * 100
+        MIN_MARKER_AREA = 5
+        MAX_MARKER_AREA = 800
+
+        log_score = np.log1p(robust_score)
+        marker_area = MIN_MARKER_AREA + (
+            MAX_MARKER_AREA - MIN_MARKER_AREA
+        ) * log_score / max(log_score.max(), np.finfo(float).eps)
+
+        bubble_size_robust = marker_area / 100
 
         # Plot the bubble chart and label the outliers
         axplot = bviz.plot_bubble_chart(
