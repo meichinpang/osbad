@@ -6,6 +6,10 @@ from pathlib import Path
 # Third-party libraries
 import duckdb
 import pandas as pd
+import matplotlib
+
+# Figures are only saved; Tk crashes when worker threads collect its figures
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import optuna
@@ -14,9 +18,13 @@ import optuna
 import osbad.config as bconf
 import osbad.hyperparam as hp
 import osbad.modval as modval
+import osbad.plotstyle as bstyle
 import osbad.viz as bviz
 from osbad.database import BenchDB
 from osbad.model import ModelRunner
+
+# Apply the shared figure style: LaTeX if available, otherwise mathtext
+bstyle.apply_style()
 
 # ---------------------------------------------------------------------------
 # Path to the database directory
@@ -38,9 +46,9 @@ hyperparam_eval_metrics_filepath =  Path.cwd().joinpath(
 # "osbad/database/test_dataset_severson.db"
 db_filepath = DB_DIR.joinpath("test_dataset_severson.db")
 
-# Define the filepath to ``test_features_severson.db``
-# "osbad/database/test_features_severson.db"
-db_features_filepath = DB_DIR.joinpath("test_features_severson.db")
+# Define the filepath to ``test_features_severson_improved.db``
+# "osbad/database/test_features_severson_improved.db"
+db_features_filepath = DB_DIR.joinpath("test_features_severson_improved.db")
 
 # Create a DuckDB connection
 con = duckdb.connect(
