@@ -1,0 +1,2 @@
+ml_model,cell_index,threshold,val_mean_mcc,n_val_cells
+knn,2017-05-12_5_4C-70per_3C_CH17,0.023988329190194897,0.9499288643310608,23
