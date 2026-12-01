@@ -47,8 +47,7 @@ hyperparam_eval_metrics_filepath = SCRIPT_DIR.joinpath(
 DB_DIR = bconf.DB_DIR
 
 # Robust per-cell scaling of the model features:
-# (x - median) / (1.4826 * MAD); the fixed Gaussian MAD factor is
-# osbad.model.ROBUST_SCALE_MAD_FACTOR.
+# (x - median) / (1.4826 * MAD)
 ROBUST_SCALE = True
 
 if ROBUST_SCALE:
@@ -258,9 +257,7 @@ if __name__ == "__main__":
             selected_feature_cols=selected_feature_cols,
         )
 
-        Xdata = runner.create_model_x_input(
-            robust_scale=ROBUST_SCALE
-        )
+        Xdata = runner.create_model_x_input(robust_scale=ROBUST_SCALE)
 
         model = cfg.model_param(param_dict)
         print(model)
