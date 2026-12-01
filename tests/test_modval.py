@@ -248,3 +248,42 @@ class TestSummarizeEvalMetrics:
         df_before = df_metrics.copy()
         modval.summarize_eval_metrics(df_metrics)
         pd.testing.assert_frame_equal(df_metrics, df_before)
+
+
+class TestCalibrateThreshold:
+    def test_one_threshold_separates_cells_with_different_scales(self):
+        # Outliers score 0.5 to 0.6 in cell 1 but only 0.2 in cell 2; a
+        # threshold above 0.2 would miss the outlier of cell 2.
+        proba_list = [
+            np.array([0.01, 0.02, 0.5, 0.6]),
+            np.array([0.05, 0.1, 0.2])]
+        y_true_list = [np.array([0, 0, 1, 1]), np.array([0, 0, 1])]
+        threshold, mean_mcc = modval.calibrate_threshold(
+            proba_list, y_true_list)
+        assert 0.1 < threshold <= 0.2
+        assert mean_mcc == pytest.approx(1.0)
+
+    def test_middle_of_tied_thresholds_is_selected(self):
+        # Every candidate in (0.15, 0.55] gives a perfect MCC.
+        threshold, _ = modval.calibrate_threshold(
+            [np.array([0.1, 0.15, 0.55])],
+            [np.array([0, 0, 1])],
+            candidate_thresholds=np.array(
+                [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
+        assert threshold == pytest.approx(0.4)
+
+    def test_mean_mcc_matches_sklearn(self):
+        from sklearn.metrics import matthews_corrcoef
+        rng = np.random.default_rng(0)
+        proba_list = [rng.random(50), rng.random(40)]
+        y_true_list = [rng.integers(0, 2, 50), rng.integers(0, 2, 40)]
+        threshold, mean_mcc = modval.calibrate_threshold(
+            proba_list, y_true_list)
+        expected = np.mean([
+            matthews_corrcoef(y, (p >= threshold).astype(int))
+            for p, y in zip(proba_list, y_true_list)])
+        assert mean_mcc == pytest.approx(expected)
+
+    def test_mismatched_inputs_raise_valueerror(self):
+        with pytest.raises(ValueError):
+            modval.calibrate_threshold([np.array([0.1])], [])

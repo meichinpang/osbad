@@ -1,4 +1,10 @@
 """Shared pytest fixtures and configuration for the OSBAD test suite."""
+import os
+
+# Render figures without LaTeX by default so results do not depend on the
+# local TeX installation. A value exported in the shell takes precedence.
+os.environ.setdefault("USE_LATEX_FOR_FIG", "False")
+
 # Use a non-interactive backend so figure-producing functions never try to
 # open a GUI window during the test run.
 import matplotlib
