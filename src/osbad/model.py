@@ -9,7 +9,8 @@ directory.
 
 Key features:
     - ``create_model_x_input``: Extracts selected feature columns from the
-      input DataFrame and stores them as ``self.Xdata``.
+      input DataFrame, optionally robust-scales them per cell (median and
+      flexible MAD), and stores them as ``self.Xdata``.
     - ``pred_outlier_indices_from_proba``: Identifies indices of predicted
       outliers based on probability outputs and a decision threshold.
     - ``evaluate_indices``: Compares predicted outliers against benchmark
@@ -25,6 +26,8 @@ Key features:
     from osbad.model import ModelRunner
 """
 # Standard library
+import contextlib
+import io
 import logging
 import os
 import pathlib
@@ -34,6 +37,8 @@ from typing import Any, Callable, Dict, List, Literal, Tuple, Union
 # Third-party libraries
 import pandas as pd
 import matplotlib.pyplot as plt
+import matplotlib.text as mpl_text
+import matplotlib.transforms as mpl_transforms
 import numpy as np
 from matplotlib import cm
 import pyod
@@ -51,9 +56,15 @@ from sklearn.metrics import mean_squared_error
 import osbad.config as bconf
 import osbad.modval as modval
 import osbad.plotstyle as bstyle
+import osbad.stats as bstats
 from osbad.config import CustomFormatter
 
 SELECTED_FEATURE_COLS = ("log_max_diff_dQ", "log_max_diff_dV")
+
+# Fixed MAD factor (Gaussian) for the robust scaling of the model features.
+# The flexible MAD factor is estimated from the mean and std, which the
+# outliers inflate, so it is not used for the model input.
+ROBUST_SCALE_MAD_FACTOR = 1.4826
 
 # Type alias for supported anomaly detection models ---------------------
 PyODModelType = Union[
@@ -126,7 +137,9 @@ class ModelRunner:
             os.mkdir(self._selected_cell_artifacts)
 
     def create_model_x_input(
-        self):
+        self,
+        robust_scale: bool = False,
+        verbose: bool = True):
         """
         Extract selected feature columns as a NumPy array.
 
@@ -134,14 +147,26 @@ class ModelRunner:
         ``self.selected_features`` from the input DataFrame
         ``self.df_input_features``. The values are converted into a NumPy
         array and stored in ``self.Xdata`` for downstream model training and
-        visualization.
+        visualization. The same values are kept as a DataFrame in
+        ``self.df_model_x`` (index and columns of the input features), e.g.
+        to place predicted outliers on the anomaly score map.
+
+        With ``robust_scale=True`` every feature column is scaled per cell
+        with ``osbad.stats.calculate_robust_score``, i.e.
+        ``(x - median) / (mad_factor * MAD)`` with the fixed
+        ``mad_factor = ROBUST_SCALE_MAD_FACTOR`` (1.4826, Gaussian). A few
+        extreme cycles then do not stretch the feature scale, and the normal
+        cycles of different cells share a common centre.
 
         Args:
-            None
+            robust_scale (bool, optional): Scale each feature with its
+                median and scaled MAD. Defaults to False (raw features).
+            verbose (bool, optional): Print the median and MAD statistics of
+                each feature when scaling. Defaults to True.
 
         Returns:
             np.ndarray: Array of shape (n_samples, n_features) containing the
-            selected feature values.
+            selected (and optionally robust-scaled) feature values.
 
         .. code-block::
 
@@ -155,11 +180,19 @@ class ModelRunner:
                 selected_feature_cols=selected_feature_cols
             )
 
-            Xdata = runner.create_model_x_input()
+            Xdata = runner.create_model_x_input(robust_scale=True)
         """
+        df_features = self.df_input_features.loc[:, self.selected_features]
 
-        self.Xdata = (
-            self.df_input_features.loc[:, self.selected_features].values)
+        if robust_scale:
+            with contextlib.redirect_stdout(
+                    sys.stdout if verbose else io.StringIO()):
+                df_features = df_features.apply(
+                    lambda feature: bstats.calculate_robust_score(
+                        feature, mad_factor=ROBUST_SCALE_MAD_FACTOR))
+
+        self.df_model_x = df_features.astype(float)
+        self.Xdata = self.df_model_x.to_numpy()
 
         return self.Xdata
 
@@ -324,34 +357,49 @@ class ModelRunner:
     def create_2d_mesh_grid(
         self,
         square_grid: bool=True,
-        grid_offset:Union[int, float] =1):
+        grid_offset:Union[int, float] =1,
+        grid_offset_ratio: float | None = 0.1):
         """
         Create a mesh grid spanning the first two feature dimensions.
 
-        Generates linearly spaced grids from ``self.Xdata`` that are padded
-        by ``grid_offset`` units. When ``square_grid`` is True, both axes
-        share the combined min and max range to form a square plotting area.
+        Generates linearly spaced grids from ``self.Xdata`` whose bounds are
+        padded on each side. By default the padding of each axis is
+        ``grid_offset_ratio`` times the data range of that axis, so the grid
+        adapts to the feature scale (e.g. raw log features or robust scores).
+        With ``grid_offset_ratio=None`` every axis is padded by the fixed
+        ``grid_offset`` units instead. When ``square_grid`` is True, both
+        axes share the combined min and max range to form a square plotting
+        area.
 
         Args:
             square_grid (bool, optional): Enforce equal axis bounds for a
                 square grid. Defaults to True.
-            grid_offset (Union[int, float], optional): Margin added to each
-                axis bound to expand the plotting coverage. Defaults to 1.
+            grid_offset (Union[int, float], optional): Fixed margin added to
+                each axis bound if ``grid_offset_ratio`` is None. Also used
+                for an axis whose data range is zero. Defaults to 1.
+            grid_offset_ratio (float | None, optional): Margin added to each
+                axis bound as a fraction of that axis's data range (0.1 =
+                10%). Takes precedence over ``grid_offset``. Defaults to 0.1.
 
         Returns:
             Tuple[np.ndarray, np.ndarray, np.ndarray]: ``xx`` and ``yy`` mesh
             arrays plus a flattened ``meshgrid`` suitable for contour
             evaluation.
         """
-        if square_grid:
-            # Define the boundaries of the grid
-            # Extend the grid boundaries by -1 and +1 to
-            # ensure full coverage
-            min_xrange = np.min(self.Xdata[:,0]) - grid_offset
-            max_xrange = np.max(self.Xdata[:,0]) + grid_offset
-            min_yrange = np.min(self.Xdata[:,1]) - grid_offset
-            max_yrange = np.max(self.Xdata[:,1]) + grid_offset
+        def _axis_bounds(values):
+            min_value = np.min(values)
+            max_value = np.max(values)
+            data_range = max_value - min_value
+            if grid_offset_ratio is not None and data_range > 0:
+                offset = grid_offset_ratio * data_range
+            else:
+                offset = grid_offset
+            return min_value - offset, max_value + offset
 
+        min_xrange, max_xrange = _axis_bounds(self.Xdata[:, 0])
+        min_yrange, max_yrange = _axis_bounds(self.Xdata[:, 1])
+
+        if square_grid:
             min_ax = np.min([min_xrange, min_yrange])
             max_ax = np.max([max_xrange, max_yrange])
 
@@ -360,11 +408,6 @@ class ModelRunner:
             xgrid = np.linspace(min_ax, max_ax, 100)
             ygrid = np.linspace(min_ax, max_ax, 100)
         else:
-            min_xrange = np.min(self.Xdata[:,0]) - grid_offset
-            max_xrange = np.max(self.Xdata[:,0]) + grid_offset
-            min_yrange = np.min(self.Xdata[:,1]) - grid_offset
-            max_yrange = np.max(self.Xdata[:,1]) + grid_offset
-
             # Create a linearly spaced xgrid and ygrid
             # using the min and max values from xdata and ydata
             xgrid = np.linspace(min_xrange, max_xrange, 100)
@@ -413,6 +456,101 @@ class ModelRunner:
 
         return list_to_string
 
+    @staticmethod
+    def _place_textbox_away_from_points(
+        ax: plt.Axes,
+        textbox: mpl_text.Text,
+        priority_xy: np.ndarray,
+        priority_artists: list[mpl_text.Text],
+        other_xy: np.ndarray,
+        marker_pad_px: float = 10.0):
+        """
+        Move a textbox to the candidate position that hides the fewest points.
+
+        Candidate positions are the corners and edge centers of the axes,
+        tried in order. The textbox goes to the first candidate with the
+        lowest overlap count. Overlap with ``priority_xy`` points and
+        ``priority_artists`` always outweighs overlap with ``other_xy``.
+
+        Args:
+            ax (plt.Axes): Axes that contains the textbox.
+            textbox (mpl_text.Text): Textbox in axes coordinates to move.
+            priority_xy (np.ndarray): Data points of shape (n, 2) that the
+                textbox must not cover, e.g. predicted anomalous cycles.
+            priority_artists (list[mpl_text.Text]): Artists that the textbox
+                must not cover, e.g. labels of the anomalous cycles.
+            other_xy (np.ndarray): Data points of shape (m, 2) that the
+                textbox should preferably not cover.
+            marker_pad_px (float, optional): Padding in pixels added around
+                the textbox to account for the marker size. Defaults to 10.
+
+        Returns:
+            None: The textbox position and alignment are updated in place.
+
+        Example:
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> import matplotlib.pyplot as plt
+            >>> fig, ax = plt.subplots()
+            >>> _ = ax.scatter([0.95], [0.95])
+            >>> _ = ax.set_xlim(0, 1), ax.set_ylim(0, 1)
+            >>> box = ax.text(0.98, 0.98, "info", transform=ax.transAxes)
+            >>> ModelRunner._place_textbox_away_from_points(
+            ...     ax, box, np.array([[0.95, 0.95]]), [], np.empty((0, 2)))
+            >>> box.get_position()
+            (0.02, 0.98)
+        """
+        # (x, y, horizontal alignment, vertical alignment) in axes coords
+        candidates = [
+            (0.98, 0.98, "right", "top"),
+            (0.02, 0.98, "left", "top"),
+            (0.50, 0.98, "center", "top"),
+            (0.98, 0.02, "right", "bottom"),
+            (0.02, 0.02, "left", "bottom"),
+            (0.50, 0.02, "center", "bottom"),
+            (0.98, 0.50, "right", "center"),
+            (0.02, 0.50, "left", "center"),
+        ]
+
+        renderer = ax.figure.canvas.get_renderer()
+        priority_px = ax.transData.transform(
+            np.asarray(priority_xy, dtype=float).reshape(-1, 2))
+        other_px = ax.transData.transform(
+            np.asarray(other_xy, dtype=float).reshape(-1, 2))
+        artist_bboxes = [
+            artist.get_window_extent(renderer)
+            for artist in priority_artists]
+
+        def count_inside(bbox, points_px):
+            return int(np.sum(
+                (points_px[:, 0] >= bbox.x0) & (points_px[:, 0] <= bbox.x1)
+                & (points_px[:, 1] >= bbox.y0) & (points_px[:, 1] <= bbox.y1)))
+
+        best_candidate = candidates[0]
+        best_score = None
+        for x, y, ha, va in candidates:
+            textbox.set_position((x, y))
+            textbox.set_ha(ha)
+            textbox.set_va(va)
+            bbox = textbox.get_window_extent(renderer)
+            bbox = mpl_transforms.Bbox.from_extents(
+                bbox.x0 - marker_pad_px, bbox.y0 - marker_pad_px,
+                bbox.x1 + marker_pad_px, bbox.y1 + marker_pad_px)
+
+            n_priority = count_inside(bbox, priority_px) + sum(
+                bbox.overlaps(artist_bbox) for artist_bbox in artist_bboxes)
+            score = (n_priority, count_inside(bbox, other_px))
+
+            if best_score is None or score < best_score:
+                best_candidate, best_score = (x, y, ha, va), score
+            if score == (0, 0):
+                break
+
+        x, y, ha, va = best_candidate
+        textbox.set_position((x, y))
+        textbox.set_ha(ha)
+        textbox.set_va(va)
+
     def predict_anomaly_score_map(
         self,
         selected_model: PyODModelType,
@@ -423,11 +561,16 @@ class ModelRunner:
         threshold: float= 0.7,
         square_grid=True,
         grid_offset=1,
-        annotation_label: str = "Predicted anomalous cycles:"):
+        annotation_label: str = "Predicted anomalous cycles:",
+        refit: bool = True,
+        grid_offset_ratio: float | None = 0.1,
+        label_offset_ratio: float = 0.01,
+        annotation_loc: str | tuple[float, float] = "best"):
         """
         Plot a 2D anomaly score map with decision boundaries.
 
-        This function fits the selected PyOD model to the dataset and
+        This function fits the selected PyOD model to the dataset (unless
+        ``refit`` is False) and
         visualizes the predicted anomaly scores across a 2D mesh grid.
         It creates a contour plot showing anomaly probabilities, a dashed
         decision boundary at the specified threshold, and highlights the
@@ -448,11 +591,31 @@ class ModelRunner:
                 anomaly decision boundary. Defaults to 0.7.
             square_grid (bool, optional): Use shared bounds for both axes to
                 render a square mesh. Defaults to True.
-            grid_offset (Union[int, float], optional): Margin added to axis
-                limits when constructing the mesh grid. Defaults to 1.
+            grid_offset (Union[int, float], optional): Fixed margin added to
+                the axis limits of the mesh grid if ``grid_offset_ratio`` is
+                None. Defaults to 1.
             annotation_label (str, optional): Heading text shown in the
                 annotation textbox above the list of predicted anomalous
                 cycles. Defaults to "Predicted anomalous cycles:".
+            refit (bool, optional): Fit ``selected_model`` on ``self.Xdata``
+                before plotting. Set to False for an already trained model,
+                e.g. an exported model evaluated on a test cell; refitting
+                would overwrite it with a model of the current cell.
+                Defaults to True.
+            grid_offset_ratio (float | None, optional): Margin added to each
+                axis of the mesh grid as a fraction of that axis's data range
+                (0.1 = 10%). Takes precedence over ``grid_offset``; set to
+                None to use the fixed ``grid_offset``. Defaults to 0.1.
+            label_offset_ratio (float, optional): Horizontal gap between a
+                predicted anomalous cycle and its cycle label, as a fraction
+                of the plotted x-axis range. Defaults to 0.01.
+            annotation_loc (str | tuple[float, float], optional): Position of
+                the annotation textbox. ``"best"`` picks the candidate
+                position (corners and edge centers of the axes) that covers
+                the fewest predicted anomalous cycles, their labels and other
+                cycles. A tuple ``(x, y)`` in axes coordinates places the
+                top center of the textbox at that point. Defaults to
+                ``"best"``.
 
         Returns:
             matplotlib.axes.Axes: Axes object containing the anomaly score
@@ -466,9 +629,10 @@ class ModelRunner:
                 xoutliers=df_outliers_pred["log_max_diff_dQ"],
                 youtliers=df_outliers_pred["log_max_diff_dV"],
                 pred_outliers_index=pred_outlier_indices,
+                refit=True,
                 threshold=param_dict["threshold"],
-                square_grid=True,
-                grid_offset=1
+                square_grid=False,
+                grid_offset_ratio=0.1,
             )
 
         .. note::
@@ -483,11 +647,15 @@ class ModelRunner:
         """
         xx, yy, meshgrid = self.create_2d_mesh_grid(
             square_grid,
-            grid_offset)
+            grid_offset,
+            grid_offset_ratio)
+
+        label_offset = label_offset_ratio * (np.max(xx) - np.min(xx))
 
         selected_colormap = cm.RdBu_r
 
-        selected_model.fit(self.Xdata)
+        if refit:
+            selected_model.fit(self.Xdata)
 
         # Predict the probability of the data point
         # on the grid being an outlier
@@ -558,6 +726,7 @@ class ModelRunner:
         # Text beside each flagged cycle to label the
         # anomalous cycle
         if len(pred_outliers_index) != 0:
+            cycle_labels = []
             for cycle in pred_outliers_index:
                 dQ_text_position = xoutliers.loc[cycle]
                 dV_text_position = youtliers.loc[cycle]
@@ -566,11 +735,10 @@ class ModelRunner:
                 # print(f"dQ text position: {dQ_text_position}")
                 # print(f"dV text position: {dV_text_position}")
 
-                ax.text(
-                    # x-position of the text
-                    # Add an offset of 0.1 so that the text
-                    # does not overlap with the outlier symbol
-                    x = dQ_text_position + 0.1,
+                cycle_label = ax.text(
+                    # x-position of the text, shifted by a fraction of the
+                    # x-axis range so the text does not overlap the symbol
+                    x = dQ_text_position + label_offset,
                     # y-position of the text
                     y = dV_text_position,
                     # text-string is the cycle number
@@ -579,6 +747,7 @@ class ModelRunner:
                     size='medium',
                     color='white',
                     weight='bold')
+                cycle_labels.append(cycle_label)
                 # print("*"*70)
 
             # Textbox for the legend to label anomalous cycles ---------------
@@ -595,18 +764,24 @@ class ModelRunner:
                 annotation_label,
                 f"{label_pred_outliers_index}"))
 
-            # first text value corresponds to the left right
-            # alignment starting from left
-            # second second value corresponds to up down
-            # alignment starting from bottom
-            ax.text(
+            textbox = ax.text(
                 0.75, 0.95,
                 textstr,
                 transform=ax.transAxes,
                 fontsize=12,
-                # ha means right alignment of the text
                 ha="center", va='top',
+                multialignment="center",
                 bbox=props)
+
+            if annotation_loc == "best":
+                self._place_textbox_away_from_points(
+                    ax=ax,
+                    textbox=textbox,
+                    priority_xy=np.column_stack([xoutliers, youtliers]),
+                    priority_artists=cycle_labels,
+                    other_xy=self.Xdata)
+            else:
+                textbox.set_position(annotation_loc)
 
             ax.set_title(model_name, fontsize=16)
 

@@ -138,6 +138,77 @@ def _calculate_mad_factor(
     return mad_factor
 
 
+def calculate_robust_score(
+    df_variable: ArrayLike,
+    mad_factor: float = None,
+    ddof: int = 1,
+) -> pd.Series:
+    """Scale a feature with its median and the scaled MAD.
+
+    The robust score is ``(x - median) / (mad_factor * MAD)``. By default
+    ``mad_factor`` is estimated from the data (flexible MAD, see
+    ``_calculate_mad_factor``): the reciprocal of the 75th percentile of the
+    feature's z-scores. Pass a fixed value instead, e.g. ``1.4826`` for
+    Gaussian data. Unlike the z-score, a few extreme values barely shift
+    the median and the MAD.
+
+    Args:
+        df_variable (ArrayLike): Feature values per cycle.
+        mad_factor (float, optional): Scaling factor for the MAD.
+            Defaults to None (estimated from the data).
+        ddof (int, optional): Delta degrees of freedom for the standard
+            deviation used to estimate ``mad_factor``. Defaults to 1.
+
+    Returns:
+        pd.Series: Robust score of each value (same index as the input
+        if a Series is given).
+
+    Example:
+        >>> scores = calculate_robust_score(
+        ...     pd.Series([1.0, 2.0, 3.0, 4.0, 100.0]),
+        ...     mad_factor=1.0)
+        Feature median: 3.0
+        MAD factor: 1.0
+        MAD: 1.0
+        Scaled MAD (MAD factor * MAD): 1.0
+        **********************************************************************
+        >>> float(scores.iloc[-1])
+        97.0
+    """
+    variable = pd.Series(df_variable, dtype=float)
+
+    median_var = variable.median()
+    abs_dev = (variable - median_var).abs()
+    mad_var = abs_dev.median()
+
+    if mad_factor is None:
+        mad_factor = _calculate_mad_factor(variable, ddof)
+
+    # The estimated factor is infinite if the 75th percentile of the
+    # z-scores is exactly zero
+    if not np.isfinite(mad_factor):
+        print("MAD factor is not finite; using 1.4826 (Gaussian) instead.")
+        mad_factor = 1.4826
+
+    # More than half the values equal the median: use the mean absolute
+    # deviation instead of the median absolute deviation
+    if mad_var == 0:
+        mad_var = abs_dev.mean()
+
+    scaled_mad = mad_factor * mad_var
+
+    print(f"Feature median: {median_var}")
+    print(f"MAD factor: {mad_factor}")
+    print(f"MAD: {mad_var}")
+    print(f"Scaled MAD (MAD factor * MAD): {scaled_mad}")
+    print("*" * 70)
+
+    if scaled_mad == 0:
+        return pd.Series(0.0, index=variable.index)
+
+    return (variable - median_var) / scaled_mad
+
+
 def _compute_mad_outliers(
     df_variable: ArrayLike,
     mad_threshold: float = 3.0,

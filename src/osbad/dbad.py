@@ -291,6 +291,7 @@ def plot_distance_score_map(
         threshold: np.ndarray,
         pred_outlier_indices: np.ndarray,
         norm: bool=True,
+        label_offset_ratio: float=0.01,
         ) -> mpl.axes._axes.Axes:
 
 
@@ -330,6 +331,10 @@ def plot_distance_score_map(
 
         norm (bool): If normalized distances are used for contour plot set
         to `True`. Else `False`.
+
+        label_offset_ratio (float): Horizontal gap between a predicted
+            outlier and its cycle label, as a fraction of the plotted x-axis
+            range. Defaults to 0.01.
 
     Returns:
         mpl.axes._axes.Axes: The matplotlib Axes object containing the contour
@@ -457,6 +462,7 @@ def plot_distance_score_map(
     # Text beside each flagged cycle to label the
     # anomalous cycle
     if len(pred_outlier_indices) != 0:
+        label_offset = label_offset_ratio * (np.max(xx) - np.min(xx))
         for cycle in pred_outlier_indices:
             dQ_text_position = xoutliers.loc[cycle]
             dV_text_position = youtliers.loc[cycle]
@@ -466,10 +472,9 @@ def plot_distance_score_map(
             # print(f"dV text position: {dV_text_position}")
 
             ax.text(
-                # x-position of the text
-                # Add an offset of 0.1 so that the text
-                # does not overlap with the outlier symbol
-                x = dQ_text_position + 0.1,
+                # x-position of the text, shifted by a fraction of the
+                # x-axis range so the text does not overlap the symbol
+                x = dQ_text_position + label_offset,
                 # y-position of the text
                 y = dV_text_position,
                 # text-string is the cycle number

@@ -809,7 +809,8 @@ def calculate_robust_bubble_size_ratio(
 ) -> pd.Series:
     """Score a feature with the median and a scaled MAD.
 
-    The robust score is ``(x - median) / (mad_factor * MAD)``. By default
+    Thin wrapper around ``osbad.stats.calculate_robust_score``. The robust
+    score is ``(x - median) / (mad_factor * MAD)``. By default
     ``mad_factor`` is estimated from the data with the same method as the
     repo's MAD outlier detection (``osbad.stats._calculate_mad_factor``):
     the reciprocal of the 75th percentile of the feature's z-scores. Pass a
@@ -838,38 +839,9 @@ def calculate_robust_bubble_size_ratio(
         >>> float(scores.iloc[-1])
         97.0
     """
-    variable = pd.Series(df_variable, dtype=float)
-
-    median_var = variable.median()
-    abs_dev = (variable - median_var).abs()
-    mad_var = abs_dev.median()
-
-    if mad_factor is None:
-        mad_factor = bstats._calculate_mad_factor(variable, ddof)
-
-    # The estimated factor is infinite if the 75th percentile of the
-    # z-scores is exactly zero
-    if not np.isfinite(mad_factor):
-        print("MAD factor is not finite; using 1.4826 (Gaussian) instead.")
-        mad_factor = 1.4826
-
-    # More than half the values equal the median: use the mean absolute
-    # deviation instead of the median absolute deviation
-    if mad_var == 0:
-        mad_var = abs_dev.mean()
-
-    scaled_mad = mad_factor * mad_var
-
-    print(f"Feature median: {median_var}")
-    print(f"MAD factor: {mad_factor}")
-    print(f"MAD: {mad_var}")
-    print(f"Scaled MAD (MAD factor * MAD): {scaled_mad}")
-    print("*" * 70)
-
-    if scaled_mad == 0:
-        return pd.Series(0.0, index=variable.index)
-
-    return (variable - median_var) / scaled_mad
+    return bstats.calculate_robust_score(
+        df_variable, mad_factor=mad_factor, ddof=ddof
+    )
 
 
 def calculate_robust_bubble_size(

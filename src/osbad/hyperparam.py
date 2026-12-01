@@ -388,6 +388,7 @@ def objective(
     selected_cell_label: str,
     hp_space: Callable[[optuna.trial.Trial], Dict[str, Any]],
     df_benchmark_dataset: Optional[pd.DataFrame] = None,
+    robust_scale: bool = False,
 ) -> Tuple[float, float]:
     """
     Optimize model hyperparameters using Optuna trial.
@@ -415,6 +416,11 @@ def objective(
         df_benchmark_dataset (Optional[pd.DataFrame]): Benchmark dataset
             used to evaluate predicted outliers. If None, proxy evaluation
             is performed.
+        robust_scale (bool, optional): Robust-scale the model features per
+            cell with the median and scaled MAD (see
+            ``ModelRunner.create_model_x_input``). Only used with a
+            benchmark dataset; the proxy evaluation always uses raw
+            features. Defaults to False.
 
     Returns:
         Tuple[float, float]: If benchmark dataset is provided, returns
@@ -481,7 +487,9 @@ def objective(
 
     if df_benchmark_dataset is not None:
 
-        Xdata = runner.create_model_x_input()
+        Xdata = runner.create_model_x_input(
+            robust_scale=robust_scale,
+            verbose=False)
         model = cfg.model_param(params)
         model.fit(Xdata)
 

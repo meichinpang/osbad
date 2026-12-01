@@ -16,6 +16,9 @@ Key features:
     - ``eval_model_performance``: Computes and prints standard evaluation
       metrics (accuracy, precision, recall, F1-score, Matthews correlation
       coefficient) and returns them in a single-row DataFrame.
+    - ``calibrate_threshold``: Selects one outlier-probability threshold
+      that maximizes the mean Matthews correlation coefficient across
+      several cells.
     - ``summarize_eval_metrics``: Aggregates per-cell evaluation metrics
       into a single row per model, reporting the mean and the standard
       deviation of each metric across the evaluated cells.
@@ -275,6 +278,96 @@ def eval_model_performance(
     df_current_eval_metrics = pd.DataFrame.from_dict(eval_dict)
 
     return df_current_eval_metrics
+
+
+def calibrate_threshold(
+    proba_list: list[np.ndarray],
+    y_true_list: list[np.ndarray],
+    candidate_thresholds: np.ndarray | None = None,
+) -> tuple[float, float]:
+    """
+    Select one outlier-probability threshold for several cells.
+
+    For each candidate threshold, a cycle is predicted as outlier if its
+    outlier probability is greater than or equal to the threshold. The MCC
+    is computed per cell and averaged over the cells; the threshold with
+    the highest mean MCC is returned. If several thresholds reach the
+    highest mean MCC, the middle one of the tied thresholds is returned,
+    so the threshold does not sit at the edge of the optimal range.
+
+    Args:
+        proba_list (list[np.ndarray]): Outlier probabilities per cell, one
+            1D array per cell.
+        y_true_list (list[np.ndarray]): True binary outlier labels per
+            cell (``1`` = outlier), aligned with ``proba_list``.
+        candidate_thresholds (np.ndarray | None, optional): Thresholds to
+            evaluate. Defaults to None, which uses 1001 linearly spaced
+            values in [0, 1] plus 401 log-spaced values in [1e-4, 1], so
+            that small thresholds are resolved as well.
+
+    Returns:
+        tuple[float, float]: The selected threshold and the mean MCC
+        across the cells at this threshold.
+
+    Raises:
+        ValueError: If no cells are given or the lengths of the inputs do
+            not match.
+
+    Example:
+        .. code-block::
+
+            calibrated_threshold, val_mean_mcc = modval.calibrate_threshold(
+                proba_list=val_proba_list,
+                y_true_list=val_true_list)
+
+    .. note::
+
+        The MCC is set to ``0`` where it is undefined (zero denominator),
+        as in ``sklearn.metrics.matthews_corrcoef``.
+    """
+    if len(proba_list) == 0 or len(proba_list) != len(y_true_list):
+        raise ValueError(
+            "proba_list and y_true_list must be non-empty and have the "
+            "same number of cells.")
+
+    if candidate_thresholds is None:
+        candidate_thresholds = np.concatenate([
+            np.linspace(0, 1, 1001),
+            np.geomspace(1e-4, 1, 401)])
+    thresholds = np.unique(np.asarray(candidate_thresholds, dtype=float))
+
+    mcc_sum = np.zeros(len(thresholds))
+    for proba, y_true in zip(proba_list, y_true_list):
+        proba = np.asarray(proba, dtype=float)
+        y_true = np.asarray(y_true).astype(bool)
+        if proba.shape != y_true.shape:
+            raise ValueError(
+                "Each probability array must have the same shape as its "
+                "label array.")
+
+        # Confusion matrix for all thresholds at once:
+        # rows = thresholds, columns = cycles
+        y_pred = proba[np.newaxis, :] >= thresholds[:, np.newaxis]
+        tp = (y_pred & y_true).sum(axis=1).astype(float)
+        fp = y_pred.sum(axis=1) - tp
+        fn = y_true.sum() - tp
+        tn = len(y_true) - tp - fp - fn
+
+        denominator = np.sqrt((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            mcc = np.where(
+                denominator > 0,
+                (tp * tn - fp * fn) / denominator,
+                0.0)
+        mcc_sum += mcc
+
+    mean_mcc = mcc_sum / len(proba_list)
+    best_mean_mcc = mean_mcc.max()
+    tied_thresholds = thresholds[
+        np.isclose(mean_mcc, best_mean_mcc, rtol=0, atol=1e-12)]
+    selected_threshold = tied_thresholds[len(tied_thresholds) // 2]
+
+    return float(selected_threshold), float(best_mean_mcc)
 
 
 def summarize_eval_metrics(
