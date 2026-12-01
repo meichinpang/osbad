@@ -26,18 +26,31 @@ from osbad.model import ModelRunner
 # Apply the shared figure style: LaTeX if available, otherwise mathtext
 bstyle.apply_style()
 
+# Outputs are written next to this script, independent of the working dir
+SCRIPT_DIR = Path(__file__).resolve().parent
+
 # ---------------------------------------------------------------------------
 # Path to the database directory
 DB_DIR = bconf.DB_DIR
 
-# Import frozen hyperparameters from the validation dataset
+# Robust per-cell scaling of the model features:
+# (x - median) / (1.4826 * MAD); the fixed Gaussian MAD factor is
+# osbad.model.ROBUST_SCALE_MAD_FACTOR.
+ROBUST_SCALE = True
+
+if ROBUST_SCALE:
+    SCORE_MAP_XLABEL = (
+        r"Robust score of $\log(\Delta Q_{\mathrm{scaled,max,cyc}})$")
+    SCORE_MAP_YLABEL = (
+        r"Robust score of $\log(\Delta V_{\mathrm{scaled,max,cyc}})$")
+else:
+    SCORE_MAP_XLABEL = r"$\log(\Delta Q_{\mathrm{scaled,max,cyc}})$ [Ah]"
+    SCORE_MAP_YLABEL = r"$\log(\Delta V_{\mathrm{scaled,max,cyc}})$ [V]"
+
 current_path = Path(__file__).resolve()
-hyperparam_filepath = current_path.parent.parent.joinpath(
-    "02_validation_dataset",
-    "hp_01_iforest_hyperparam_severson.csv")
 
 # Export current metrics to CSV in the current working dir
-hyperparam_eval_metrics_filepath =  Path.cwd().joinpath(
+hyperparam_eval_metrics_filepath =  SCRIPT_DIR.joinpath(
     "eval_metrics_severson_test_multiple_cells.csv")
 
 # --------------------------------------------------------------------------
@@ -76,6 +89,14 @@ TRAINED_MODEL_FILEPATH = current_path.parent.parent.joinpath(
     "iforest_train_2017-05-12_5_4C-70per_3C_CH17.joblib")
 
 trained_model = load(TRAINED_MODEL_FILEPATH)
+
+# Threshold calibrated for this model on the validation cells, written by
+# the export script next to the model
+CALIBRATED_THRESHOLD_FILEPATH = TRAINED_MODEL_FILEPATH.with_name(
+    TRAINED_MODEL_FILEPATH.stem + "_threshold.csv")
+calibrated_threshold = float(
+    pd.read_csv(CALIBRATED_THRESHOLD_FILEPATH)["threshold"].iloc[0])
+print(f"Calibrated threshold: {calibrated_threshold}")
 print("Trained model configuration:")
 print(trained_model)
 print("-"*70)
@@ -159,12 +180,6 @@ for idx, selected_cell_label in enumerate(unique_cell_index_test):
 
     # --------------------------------------------------------------------
     # Test Isolation Forest model
-    # Read hyperparameters values from CSV file
-    df_hyperparam_from_csv = pd.read_csv(hyperparam_filepath)
-
-    # Get the average threshold tuned from the training dataset
-    avg_threshold = np.mean(
-        df_hyperparam_from_csv["threshold"])
 
     # -------------------------------------------------------------------
     # Run the model with average best trial parameters
@@ -182,7 +197,8 @@ for idx, selected_cell_label in enumerate(unique_cell_index_test):
     )
 
     # Create Xdata from test dataset
-    Xdata = runner.create_model_x_input()
+    Xdata = runner.create_model_x_input(
+        robust_scale=ROBUST_SCALE)
 
     # Predict with trained model
     proba = trained_model.predict_proba(Xdata)
@@ -190,7 +206,7 @@ for idx, selected_cell_label in enumerate(unique_cell_index_test):
     (pred_outlier_indices,
         pred_outlier_score) = runner.pred_outlier_indices_from_proba(
         proba=proba,
-        threshold=avg_threshold,
+        threshold=calibrated_threshold,
         outlier_col=cfg.proba_col
     )
 
@@ -207,18 +223,23 @@ for idx, selected_cell_label in enumerate(unique_cell_index_test):
     axplot = runner.predict_anomaly_score_map(
         selected_model=trained_model,
         model_name="Isolation Forest",
-        xoutliers=df_outliers_pred["log_max_diff_dQ"],
-        youtliers=df_outliers_pred["log_max_diff_dV"],
+        xoutliers=runner.df_model_x.loc[
+            df_outliers_pred.index, "log_max_diff_dQ"],
+        youtliers=runner.df_model_x.loc[
+            df_outliers_pred.index, "log_max_diff_dV"],
         pred_outliers_index=pred_outlier_indices,
-        threshold=avg_threshold
+        refit=False,
+        threshold=calibrated_threshold,
+        square_grid=False,
+        grid_offset_ratio=0.1,
     )
 
     axplot.set_xlabel(
-        r"$\log(\Delta Q_{\mathrm{scaled,max,cyc}})$ [Ah]",
+        SCORE_MAP_XLABEL,
         fontsize = 12)
 
     axplot.set_ylabel(
-        r"$\log(\Delta V_{\mathrm{scaled,max,cyc}})$ [V]",
+        SCORE_MAP_YLABEL,
         fontsize = 12)
 
     output_fig_filename = (
