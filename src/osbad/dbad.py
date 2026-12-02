@@ -513,11 +513,11 @@ def plot_distance_score_map(
             bbox=props)
 
     ax.set_xlabel(
-        r"$\log(\Delta Q_{\mathrm{scaled,max,cyc}})$ [Ah]",
+        r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$",
         fontsize = 12)
 
     ax.set_ylabel(
-        r"$\log(\Delta V_{\mathrm{scaled,max,cyc}})$ [V]",
+        r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$",
         fontsize = 12)
 
     return ax

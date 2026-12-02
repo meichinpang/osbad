@@ -992,10 +992,10 @@ def plot_bubble_chart(
             f"Cell {selected_cell_label}", fontsize=13)
 
         axplot.set_xlabel(
-            r"$\\log(\\Delta Q_\\mathrm{scaled,max,cyc)}\\;\\mathrm{[Ah]}$",
+            r"$\\ln(\\Delta Q_{\\mathrm{scaled,max,cyc}} / \\mathrm{Ah})$",
             fontsize=12)
         axplot.set_ylabel(
-            r"$\\log(\\Delta V_\\mathrm{scaled,max,cyc})\\;\\mathrm{[V]}$",
+            r"$\\ln(\\Delta V_{\\mathrm{scaled,max,cyc}} / \\mathrm{V})$",
             fontsize=12)
 
         output_fig_filename = (
