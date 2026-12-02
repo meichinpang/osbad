@@ -1,2 +1,2 @@
 ml_model,cell_index,contamination,n_neighbors,method,metric,threshold
-knn,2017-05-12_5_4C-70per_3C_CH17,0.21597250932105788,10,largest,minkowski,0.18131949650344986
+knn,2017-05-12_5_4C-70per_3C_CH17,0.21906508374556716,18,median,minkowski,0.1987156815341724

@@ -1,2 +1,2 @@
 ml_model,cell_index,contamination,n_components,covariance_type,init_param,threshold
-gmm,2017-05-12_5_4C-70per_3C_CH17,0.3124375783509393,1,full,random,0.1539711958471135
+gmm,2017-05-12_5_4C-70per_3C_CH17,0.331261142176991,1,full,random,0.2587799816000169
