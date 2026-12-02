@@ -4,9 +4,12 @@ import pprint
 from pathlib import Path
 
 # Third-party libraries
-import duckdb
 from joblib import dump
 import pandas as pd
+import matplotlib
+
+# Figures are only saved; Tk crashes when worker threads collect its figures
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import optuna
@@ -17,21 +20,28 @@ from statistics import mode
 import osbad.config as bconf
 import osbad.hyperparam as hp
 import osbad.modval as modval
+import osbad.plotstyle as bstyle
 import osbad.viz as bviz
 from osbad.database import BenchDB
 from osbad.model import ModelRunner
+
+# Apply the shared figure style: LaTeX if available, otherwise mathtext
+bstyle.apply_style()
+
+# Outputs are written next to this script, independent of the working dir
+SCRIPT_DIR = Path(__file__).resolve().parent
 
 
 # ---------------------------------------------------------------------------
 # Use pathlib to define OS independent
 # filepath navigation
 # Export current hyperparameters to CSV
-hyperparam_filepath =  Path.cwd().joinpath(
+hyperparam_filepath =  SCRIPT_DIR.joinpath(
     "hp_04_lof_hyperparam_tohoku.csv")
 
 # Export current metrics to CSV
-hyperparam_eval_metrics_filepath =  Path.cwd().joinpath(
-    "eval_metrics_tohoku_train_multiple_cells.csv")
+hyperparam_eval_metrics_filepath =  SCRIPT_DIR.joinpath(
+    "eval_metrics_tohoku_train_export_model.csv")
 
 # --------------------------------------------------------------------------
 # Load only the training dataset
@@ -41,27 +51,13 @@ hyperparam_eval_metrics_filepath =  Path.cwd().joinpath(
 DB_DIR = bconf.DB_DIR
 db_filepath = DB_DIR.joinpath("tohoku_benchmark_dataset.db")
 
-# Create a DuckDB connection
-con = duckdb.connect(
-    db_filepath,
-    read_only=True)
-
-# Load all training dataset from duckdb
-df_duckdb = con.execute(
-    "SELECT * FROM df_tohoku_dataset").fetchdf()
-
-# Drop the additional index column
-df_duckdb = df_duckdb.drop(
-    columns="__index_level_0__",
-    errors="ignore")
+# Table with the cycling data of all Tohoku cells
+TOHOKU_TABLE_NAME = "df_tohoku_dataset"
 
 selected_cell_label = "cell_num_1"
 
 # Extract only the last digit for plotting purposes
 cell_num = selected_cell_label.split("_")[-1]
-
-# Define grid offset size for anomaly score map
-GRID_OFFSET_SIZE = 1
 
 if __name__ == "__main__":
 
@@ -80,9 +76,10 @@ if __name__ == "__main__":
         db_filepath,
         selected_cell_label)
 
-    # Filter dataset for specific selected cell only
-    df_selected_cell = df_duckdb[
-        df_duckdb["cell_index"] == selected_cell_label]
+    # Load only the cycling data of the selected cell
+    df_selected_cell = benchdb.load_benchmark_dataset(
+        table_name=TOHOKU_TABLE_NAME
+    ).drop(columns="__index_level_0__", errors="ignore")
 
     # Drop the outlier labels
     df_selected_cell_without_labels = df_selected_cell.drop(
@@ -231,6 +228,7 @@ if __name__ == "__main__":
     model = cfg.model_param(param_dict)
     print(model)
     model.fit(Xdata)
+
     proba = model.predict_proba(Xdata)
 
     (pred_outlier_indices,
@@ -256,9 +254,10 @@ if __name__ == "__main__":
         xoutliers=df_outliers_pred["max_discharge_capacity"],
         youtliers=df_outliers_pred["norm_mahal_dist"],
         pred_outliers_index=pred_outlier_indices,
+        refit=True,
         threshold=param_dict["threshold"],
         square_grid=False,
-        grid_offset=GRID_OFFSET_SIZE
+        grid_offset_ratio=0.1,
     )
 
     axplot.set_xlabel(
@@ -269,7 +268,7 @@ if __name__ == "__main__":
         fontsize=12)
 
     output_fig_filename = (
-        f"export_model_lof_grid_offset_size_{GRID_OFFSET_SIZE}_"
+        "export_model_lof_"
         + selected_cell_label
         + ".png")
 
@@ -427,13 +426,27 @@ if __name__ == "__main__":
     # -----------------------------------------------------------------------
     # Export model using average parameters trained on selected_cell_label
     # Save all exported models into one directory
-    EXPORT_MODEL_DIR = Path.cwd().joinpath("exported_models_dir")
+    EXPORT_MODEL_DIR = SCRIPT_DIR.joinpath("exported_models_dir")
     if not os.path.exists(EXPORT_MODEL_DIR):
         os.mkdir(EXPORT_MODEL_DIR)
 
     export_model_filepath = EXPORT_MODEL_DIR.joinpath(
         f"lof_train_{selected_cell_label}.joblib")
     dump(model, export_model_filepath)
+
+    # Save the threshold (mean of the per-cell tuned thresholds) next to
+    # the model for the test scripts
+    threshold_filepath = export_model_filepath.with_name(
+        export_model_filepath.stem + "_threshold.csv"
+    )
+    pd.DataFrame(
+        {
+            "ml_model": [param_dict["ml_model"]],
+            "cell_index": [selected_cell_label],
+            "threshold": [param_dict["threshold"]],
+            "n_val_cells": [len(df_hyperparam_from_csv)],
+        }
+    ).to_csv(threshold_filepath, index=False)
 
 
     print(f"EXPORTED {export_model_filepath} TRAINED "

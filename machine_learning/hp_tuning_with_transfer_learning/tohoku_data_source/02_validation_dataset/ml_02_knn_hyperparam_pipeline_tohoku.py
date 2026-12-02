@@ -3,8 +3,11 @@ import pprint
 from pathlib import Path
 
 # Third-party libraries
-import duckdb
 import pandas as pd
+import matplotlib
+
+# Figures are only saved; Tk crashes when worker threads collect its figures
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import optuna
@@ -14,19 +17,26 @@ from sklearn.covariance import EmpiricalCovariance
 import osbad.config as bconf
 import osbad.hyperparam as hp
 import osbad.modval as modval
+import osbad.plotstyle as bstyle
 import osbad.viz as bviz
-from osbad.database import BenchDB
+from osbad.database import BenchDB, load_unique_cell_index
 from osbad.model import ModelRunner
+
+# Apply the shared figure style: LaTeX if available, otherwise mathtext
+bstyle.apply_style()
+
+# Outputs are written next to this script, independent of the working dir
+SCRIPT_DIR = Path(__file__).resolve().parent
 
 # ---------------------------------------------------------------------------
 # Use pathlib to define OS independent
 # filepath navigation
 # Export current hyperparameters to CSV
-hyperparam_filepath =  Path.cwd().joinpath(
+hyperparam_filepath =  SCRIPT_DIR.joinpath(
     "hp_02_knn_hyperparam_tohoku.csv")
 
 # Export current metrics to CSV
-hyperparam_eval_metrics_filepath =  Path.cwd().joinpath(
+hyperparam_eval_metrics_filepath =  SCRIPT_DIR.joinpath(
     "eval_metrics_tohoku_train_multiple_cells.csv")
 
 # --------------------------------------------------------------------------
@@ -37,19 +47,12 @@ hyperparam_eval_metrics_filepath =  Path.cwd().joinpath(
 DB_DIR = bconf.DB_DIR
 db_filepath = DB_DIR.joinpath("tohoku_benchmark_dataset.db")
 
-# Create a DuckDB connection
-con = duckdb.connect(
-    db_filepath,
-    read_only=True)
+# Table with the cycling data of all Tohoku cells
+TOHOKU_TABLE_NAME = "df_tohoku_dataset"
 
-# Load all training dataset from duckdb
-df_duckdb = con.execute(
-    "SELECT * FROM df_tohoku_dataset").fetchdf()
-
-# Drop the additional index column
-df_duckdb = df_duckdb.drop(
-    columns="__index_level_0__",
-    errors="ignore")
+# Load only the cell labels; the cycling data is loaded per cell
+available_cell_index = load_unique_cell_index(
+    db_filepath, TOHOKU_TABLE_NAME)
 
 # Cell-index for training ML models
 unique_cell_index_train = [
@@ -58,14 +61,17 @@ unique_cell_index_train = [
     'cell_num_5',
     'cell_num_6']
 
+# Check that the selected cells exist in the database
+missing_cell_index = set(unique_cell_index_train).difference(
+    available_cell_index)
+assert not missing_cell_index, (
+    f"Cells not found in database: {missing_cell_index}")
+
 training_cell_count = len(unique_cell_index_train)
 
 print(f"Cell index for training: {unique_cell_index_train}")
 print(f"Training cell count: {training_cell_count}")
 print("-"*70)
-
-# Define grid offset size for anomaly score map
-GRID_OFFSET_SIZE = 1
 
 if __name__ == "__main__":
 
@@ -88,9 +94,10 @@ if __name__ == "__main__":
             db_filepath,
             selected_cell_label)
 
-        # Filter dataset for specific selected cell only
-        df_selected_cell = df_duckdb[
-            df_duckdb["cell_index"] == selected_cell_label]
+        # Load only the cycling data of the selected cell
+        df_selected_cell = benchdb.load_benchmark_dataset(
+            table_name=TOHOKU_TABLE_NAME
+        ).drop(columns="__index_level_0__", errors="ignore")
 
         # Drop the outlier labels
         df_selected_cell_without_labels = df_selected_cell.drop(
@@ -311,9 +318,10 @@ if __name__ == "__main__":
             xoutliers=df_outliers_pred["max_discharge_capacity"],
             youtliers=df_outliers_pred["norm_mahal_dist"],
             pred_outliers_index=pred_outlier_indices,
+            refit=True,
             threshold=param_dict["threshold"],
             square_grid=False,
-            grid_offset=GRID_OFFSET_SIZE
+            grid_offset_ratio=0.1,
         )
 
         axplot.set_xlabel(
@@ -324,7 +332,7 @@ if __name__ == "__main__":
             fontsize=12)
 
         output_fig_filename = (
-            f"knn_grid_offset_size_{GRID_OFFSET_SIZE}_"
+            "knn_"
             + selected_cell_label
             + ".png")
 
