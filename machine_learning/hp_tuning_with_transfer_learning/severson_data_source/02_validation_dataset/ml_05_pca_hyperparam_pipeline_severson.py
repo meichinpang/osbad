@@ -3,7 +3,6 @@ import pprint
 from pathlib import Path
 
 # Third-party libraries
-import duckdb
 import matplotlib
 import pandas as pd
 
@@ -19,7 +18,7 @@ import osbad.hyperparam as hp
 import osbad.modval as modval
 import osbad.plotstyle as bstyle
 import osbad.viz as bviz
-from osbad.database import BenchDB
+from osbad.database import BenchDB, load_unique_cell_index
 from osbad.model import ModelRunner
 
 # Apply the shared figure style: LaTeX if available, otherwise mathtext
@@ -46,7 +45,7 @@ DB_DIR = bconf.DB_DIR
 
 # Robust per-cell scaling of the model features:
 # (x - median) / (1.4826 * MAD)
-ROBUST_SCALE = True
+ROBUST_SCALE = False
 
 if ROBUST_SCALE:
     SCORE_MAP_XLABEL = (
@@ -67,13 +66,10 @@ db_filepath = DB_DIR.joinpath("train_dataset_severson.db")
 # "osbad/database/train_features_severson_improved.db"
 db_features_filepath = DB_DIR.joinpath("train_features_severson_improved.db")
 
-# Create a DuckDB connection
-con = duckdb.connect(db_filepath, read_only=True)
-
-# Load all training dataset from duckdb
-df_duckdb = con.execute("SELECT * FROM df_train_dataset_sv").fetchdf()
-
-unique_cell_index_train = df_duckdb["cell_index"].unique()
+# Load only the cell labels; the full table needs several GB of memory
+unique_cell_index_train = load_unique_cell_index(
+    db_filepath, "df_train_dataset_sv"
+)
 print(unique_cell_index_train)
 
 training_cell_count = len(unique_cell_index_train)
