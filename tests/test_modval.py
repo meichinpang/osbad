@@ -250,6 +250,44 @@ class TestSummarizeEvalMetrics:
         pd.testing.assert_frame_equal(df_metrics, df_before)
 
 
+class TestCheckEvaluatedCells:
+    """Tests for :func:`osbad.modval.check_evaluated_cells`."""
+
+    def _metrics(self, rows):
+        return pd.DataFrame(rows, columns=["ml_model", "cell_index"])
+
+    def test_complete_metrics_pass(self):
+        df = self._metrics([
+            ("iforest", "c1"), ("iforest", "c2"),
+            ("knn", "c2"), ("knn", "c1"), ("knn", "c1")])
+        modval.check_evaluated_cells(
+            df, expected_cells=["c1", "c2"],
+            expected_models=["iforest", "knn"])
+
+    def test_missing_and_extra_cells_are_all_reported(self):
+        df = self._metrics([
+            ("iforest", "c1"), ("iforest", "c2"),
+            ("knn", "c1"), ("knn", "c3")])
+        with pytest.raises(ValueError) as excinfo:
+            modval.check_evaluated_cells(df, expected_cells=["c1", "c2"])
+        message = str(excinfo.value)
+        assert "knn has missing cells: ['c2']" in message
+        assert "knn has unexpected cells: ['c3']" in message
+        assert "iforest" not in message
+
+    def test_missing_model_raises(self):
+        df = self._metrics([("iforest", "c1")])
+        with pytest.raises(ValueError, match=r"missing models: \['knn'\]"):
+            modval.check_evaluated_cells(
+                df, expected_cells=["c1"],
+                expected_models=["iforest", "knn"])
+
+    def test_missing_column_raises_keyerror(self):
+        df = pd.DataFrame({"ml_model": ["iforest"]})
+        with pytest.raises(KeyError, match="cell_index"):
+            modval.check_evaluated_cells(df, expected_cells=["c1"])
+
+
 class TestCalibrateThreshold:
     def test_one_threshold_separates_cells_with_different_scales(self):
         # Outliers score 0.5 to 0.6 in cell 1 but only 0.2 in cell 2; a
