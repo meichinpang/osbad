@@ -3,7 +3,6 @@ import pprint
 from pathlib import Path
 
 # Third-party libraries
-import duckdb
 import pandas as pd
 import matplotlib
 
@@ -19,27 +18,36 @@ import osbad.hyperparam as hp
 import osbad.modval as modval
 import osbad.plotstyle as bstyle
 import osbad.viz as bviz
-from osbad.database import BenchDB
+from osbad.database import BenchDB, load_unique_cell_index
 from osbad.model import ModelRunner
 
 # Apply the shared figure style: LaTeX if available, otherwise mathtext
 bstyle.apply_style()
+
+# Outputs are written next to this script, independent of the working dir
+SCRIPT_DIR = Path(__file__).resolve().parent
 
 
 # ---------------------------------------------------------------------------
 # Use pathlib to define OS independent
 # filepath navigation
 # Export current hyperparameters to CSV
-hyperparam_filepath =  Path.cwd().joinpath(
-    "hp_02_knn_hyperparam_proxy_severson.csv")
+hyperparam_filepath = SCRIPT_DIR.joinpath(
+    "hp_02_knn_hyperparam_proxy_severson.csv"
+)
 
 # Export current metrics to CSV
-hyperparam_eval_metrics_filepath =  Path.cwd().joinpath(
-    "eval_metrics_severson_train_multiple_cells.csv")
+hyperparam_eval_metrics_filepath = SCRIPT_DIR.joinpath(
+    "eval_metrics_severson_train_multiple_cells.csv"
+)
 
 # --------------------------------------------------------------------------
 # Path to database directory
 DB_DIR = bconf.DB_DIR
+
+# Axis labels of the anomaly score map
+SCORE_MAP_XLABEL = r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
+SCORE_MAP_YLABEL = r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
 
 # Path to the DuckDB instance:
 # "osbad/database/train_dataset_severson.db"
@@ -49,16 +57,10 @@ db_filepath = DB_DIR.joinpath("train_dataset_severson.db")
 # "osbad/database/train_features_severson_improved.db"
 db_features_filepath = DB_DIR.joinpath("train_features_severson_improved.db")
 
-# Create a DuckDB connection
-con = duckdb.connect(
-    db_filepath,
-    read_only=True)
-
-# Load all training dataset from duckdb
-df_duckdb = con.execute(
-    "SELECT * FROM df_train_dataset_sv").fetchdf()
-
-unique_cell_index_train = df_duckdb["cell_index"].unique()
+# Load only the cell labels; the full table needs several GB of memory
+unique_cell_index_train = load_unique_cell_index(
+    db_filepath, "df_train_dataset_sv"
+)
 print(unique_cell_index_train)
 
 training_cell_count = len(unique_cell_index_train)
@@ -74,18 +76,16 @@ if __name__ == "__main__":
         # Create a subfolder to store fig output
         # corresponding to each cell-index
         selected_cell_artifacts_dir = bconf.artifacts_output_dir(
-            selected_cell_label)
+            selected_cell_label
+        )
 
         # -------------------------------------------------------------------
         # Import the BenchDB class
         # Load only the dataset based on the selected cell
-        benchdb = BenchDB(
-            db_filepath,
-            selected_cell_label)
+        benchdb = BenchDB(db_filepath, selected_cell_label)
 
         # load the benchmarking dataset
-        df_selected_cell = benchdb.load_benchmark_dataset(
-            dataset_type="train")
+        df_selected_cell = benchdb.load_benchmark_dataset(dataset_type="train")
 
         if df_selected_cell is not None:
 
@@ -93,39 +93,35 @@ if __name__ == "__main__":
                 "cell_index",
                 "cycle_index",
                 "discharge_capacity",
-                "voltage"]
+                "voltage",
+            ]
 
             # Drop true labels from the benchmarking dataset
             # and filter for selected columns only
             df_selected_cell_without_labels = benchdb.drop_labels(
-                df_selected_cell,
-                filter_col)
+                df_selected_cell, filter_col
+            )
 
             # print a subset of the dataframe
             # for diagnostics running in terminals
             print(df_selected_cell_without_labels.head(10).to_markdown())
-            print("-"*70)
+            print("-" * 70)
 
         # --------------------------------------------------------------------
         # Plot cycle data without labels
         # If the true outlier cycle index is not known,
         # cycling data will be plotted without labels
-        benchdb.plot_cycle_data(
-            df_selected_cell_without_labels)
+        benchdb.plot_cycle_data(df_selected_cell_without_labels)
 
         output_fig_filename = (
-            "cycle_data_without_labels_"
-            + selected_cell_label
-            + ".png")
+            "cycle_data_without_labels_" + selected_cell_label + ".png"
+        )
 
-        fig_output_path = (
-            selected_cell_artifacts_dir
-            .joinpath(output_fig_filename))
+        fig_output_path = selected_cell_artifacts_dir.joinpath(
+            output_fig_filename
+        )
 
-        plt.savefig(
-            fig_output_path,
-            dpi=600,
-            bbox_inches="tight")
+        plt.savefig(fig_output_path, dpi=600, bbox_inches="tight")
 
         plt.close()
 
@@ -133,29 +129,28 @@ if __name__ == "__main__":
         # Custom features transformation pipeline
         # Load only the training features dataset
         df_features_per_cell = benchdb.load_features_db(
-            db_features_filepath,
-            dataset_type="train")
+            db_features_filepath, dataset_type="train"
+        )
         print(df_features_per_cell.head(10).to_markdown())
-        print("-"*70)
+        print("-" * 70)
 
-        unique_cycle_count = (
-            df_features_per_cell["cycle_index"].unique())
+        unique_cycle_count = df_features_per_cell["cycle_index"].unique()
 
         # --------------------------------------------------------------------
         # Hyperparameter tuning with Bayesian optimization
 
         # Define the hyperparameter search space for KNN
-        hp_space=lambda trial: {
-            "contamination": trial.suggest_float(
-                "contamination", 0, 0.5),
-            "n_neighbors": trial.suggest_int(
-                "n_neighbors", 2, 50, step=2),
+        hp_space = lambda trial: {
+            "contamination": trial.suggest_float("contamination", 0, 0.5),
+            "n_neighbors": trial.suggest_int("n_neighbors", 2, 50, step=2),
             "method": trial.suggest_categorical(
-                "method", ["largest", "mean", "median"]),
+                "method", ["largest", "mean", "median"]
+            ),
             "metric": trial.suggest_categorical(
-                "metric", ["minkowski", "euclidean", "manhattan"]),
-            "threshold": trial.suggest_float(
-                "threshold", 0, 1)}
+                "metric", ["minkowski", "euclidean", "manhattan"]
+            ),
+            "threshold": trial.suggest_float("threshold", 0, 1),
+        }
 
         # --------------------------------------------------------------------
         sampler = optuna.samplers.TPESampler(seed=42)
@@ -163,13 +158,15 @@ if __name__ == "__main__":
         selected_feature_cols = (
             "cycle_index",
             "log_max_diff_dQ",
-            "log_max_diff_dV")
-        
+            "log_max_diff_dV",
+        )
+
         # Instantiate an optuna study
         knn_study = optuna.create_study(
             study_name="knn_hyperparam",
             sampler=sampler,
-            directions=["minimize","maximize"])
+            directions=["minimize", "maximize"],
+        )
 
         knn_study.optimize(
             lambda trial: hp.objective(
@@ -178,8 +175,10 @@ if __name__ == "__main__":
                 df_feature_dataset=df_features_per_cell,
                 selected_feature_cols=selected_feature_cols,
                 hp_space=hp_space,
-                selected_cell_label=selected_cell_label),
-                n_trials=100)
+                selected_cell_label=selected_cell_label,
+            ),
+            n_trials=100,
+        )
 
         # -------------------------------------------------------------------
         # Aggregate best trials
@@ -191,14 +190,14 @@ if __name__ == "__main__":
             "threshold": "median",
         }
 
-        trade_off_trials_list = hp.trade_off_trials_detection(
-            study=knn_study)
+        trade_off_trials_list = hp.trade_off_trials_detection(study=knn_study)
 
         df_knn_hyperparam = hp.aggregate_best_trials(
             trade_off_trials_list,
             cell_label=selected_cell_label,
             model_id="knn",
-            schema=schema_knn)
+            schema=schema_knn,
+        )
 
         # -------------------------------------------------------------------
         # Plot Pareto Front
@@ -206,7 +205,10 @@ if __name__ == "__main__":
             knn_study,
             trade_off_trials_list,
             selected_cell_label,
-            fig_title="K Nearest Neighbors (KNN) Pareto Front")
+            fig_title="K Nearest Neighbors (KNN) Pareto Front",
+        )
+
+        plt.close()
 
         # -------------------------------------------------------------------
         # Export current hyperparameters to CSV
@@ -214,14 +216,16 @@ if __name__ == "__main__":
             df_knn_hyperparam,
             selected_cell_label,
             export_csv_filepath=hyperparam_filepath,
-            if_exists="replace")
+            if_exists="replace",
+        )
 
         # -------------------------------------------------------------------
         # Read hyperparameter from stored CSV
         df_hyperparam_from_csv = pd.read_csv(hyperparam_filepath)
 
         df_param_per_cell = df_hyperparam_from_csv[
-            df_hyperparam_from_csv["cell_index"] == selected_cell_label]
+            df_hyperparam_from_csv["cell_index"] == selected_cell_label
+        ]
 
         # Create a dict for best trial parameters
         param_dict = df_param_per_cell.iloc[0].to_dict()
@@ -231,14 +235,12 @@ if __name__ == "__main__":
         # Run the model with best trial parameters
         cfg = hp.MODEL_CONFIG["knn"]
 
-        selected_feature_cols = (
-            "log_max_diff_dQ",
-            "log_max_diff_dV")
-        
+        selected_feature_cols = ("log_max_diff_dQ", "log_max_diff_dV")
+
         runner = ModelRunner(
             cell_label=selected_cell_label,
             df_input_features=df_features_per_cell,
-            selected_feature_cols=selected_feature_cols
+            selected_feature_cols=selected_feature_cols,
         )
 
         Xdata = runner.create_model_x_input()
@@ -248,21 +250,19 @@ if __name__ == "__main__":
         model.fit(Xdata)
         proba = model.predict_proba(Xdata)
 
-        (pred_outlier_indices,
-         pred_outlier_score) = runner.pred_outlier_indices_from_proba(
-            proba=proba,
-            threshold=param_dict["threshold"],
-            outlier_col=cfg.proba_col
+        pred_outlier_indices, pred_outlier_score = (
+            runner.pred_outlier_indices_from_proba(
+                proba=proba,
+                threshold=param_dict["threshold"],
+                outlier_col=cfg.proba_col,
+            )
         )
-        print(f"\n***Predicted outlier cycle index:***")
-        print(pred_outlier_indices)
-        print("\n")
 
         # -------------------------------------------------------------------
         # Get df_outliers_pred
         df_outliers_pred = df_features_per_cell[
-            df_features_per_cell["cycle_index"].isin(
-                pred_outlier_indices)].copy()
+            df_features_per_cell["cycle_index"].isin(pred_outlier_indices)
+        ].copy()
 
         df_outliers_pred["outlier_prob"] = pred_outlier_score
 
@@ -271,66 +271,56 @@ if __name__ == "__main__":
         axplot = runner.predict_anomaly_score_map(
             selected_model=model,
             model_name="K Nearest Neighbors (KNN)",
-            xoutliers=df_outliers_pred["log_max_diff_dQ"],
-            youtliers=df_outliers_pred["log_max_diff_dV"],
+            xoutliers=runner.df_model_x.loc[
+                df_outliers_pred.index, "log_max_diff_dQ"
+            ],
+            youtliers=runner.df_model_x.loc[
+                df_outliers_pred.index, "log_max_diff_dV"
+            ],
             pred_outliers_index=pred_outlier_indices,
-            threshold=param_dict["threshold"]
+            refit=True,
+            threshold=param_dict["threshold"],
+            square_grid=False,
+            grid_offset_ratio=0.1,
         )
 
-        axplot.set_xlabel(
-            r"$\log(\Delta Q_{\mathrm{scaled,max,cyc}})$ [Ah]",
-            fontsize = 12)
+        axplot.set_xlabel(SCORE_MAP_XLABEL, fontsize=12)
 
-        axplot.set_ylabel(
-            r"$\log(\Delta V_{\mathrm{scaled,max,cyc}})$ [V]",
-            fontsize = 12)
+        axplot.set_ylabel(SCORE_MAP_YLABEL, fontsize=12)
 
-        output_fig_filename = (
-            "knn_"
-            + selected_cell_label
-            + ".png")
+        output_fig_filename = "knn_" + selected_cell_label + ".png"
 
-        fig_output_path = (
-            selected_cell_artifacts_dir
-            .joinpath(output_fig_filename))
+        fig_output_path = selected_cell_artifacts_dir.joinpath(
+            output_fig_filename
+        )
 
-        plt.savefig(
-            fig_output_path,
-            dpi=600,
-            bbox_inches="tight")
+        plt.savefig(fig_output_path, dpi=600, bbox_inches="tight")
 
         plt.close()
-
 
         # -------------------------------------------------------------------
         # Model performance evaluation
         df_eval_outlier = modval.evaluate_pred_outliers(
             df_benchmark=df_selected_cell,
-            outlier_cycle_index=pred_outlier_indices)
+            outlier_cycle_index=pred_outlier_indices,
+        )
 
         # -------------------------------------------------------------------
         # Confusion Matrix
         axplot = modval.generate_confusion_matrix(
             y_true=df_eval_outlier["true_outlier"],
-            y_pred=df_eval_outlier["pred_outlier"])
+            y_pred=df_eval_outlier["pred_outlier"],
+        )
 
-        axplot.set_title(
-            "K Nearest Neighbors (KNN)",
-            fontsize=16)
+        axplot.set_title("K Nearest Neighbors (KNN)", fontsize=16)
 
-        output_fig_filename = (
-            "conf_matrix_knn_"
-            + selected_cell_label
-            + ".png")
+        output_fig_filename = "conf_matrix_knn_" + selected_cell_label + ".png"
 
-        fig_output_path = (
-            selected_cell_artifacts_dir
-            .joinpath(output_fig_filename))
+        fig_output_path = selected_cell_artifacts_dir.joinpath(
+            output_fig_filename
+        )
 
-        plt.savefig(
-            fig_output_path,
-            dpi=600,
-            bbox_inches="tight")
+        plt.savefig(fig_output_path, dpi=600, bbox_inches="tight")
 
         plt.close()
 
@@ -339,7 +329,8 @@ if __name__ == "__main__":
         df_current_eval_metrics = modval.eval_model_performance(
             model_name="knn",
             selected_cell_label=selected_cell_label,
-            df_eval_outliers=df_eval_outlier)
+            df_eval_outliers=df_eval_outlier,
+        )
 
         # -------------------------------------------------------------------
         # Export model performance metrics to CSV output
@@ -348,13 +339,15 @@ if __name__ == "__main__":
             selected_cell_label=selected_cell_label,
             df_current_eval_metrics=df_current_eval_metrics,
             export_csv_filepath=hyperparam_eval_metrics_filepath,
-            if_exists="replace")
+            if_exists="replace",
+        )
 
         # -------------------------------------------------------------------
         # Finally: check with true labels
         # Extract true outliers cycle index from benchmarking dataset
         true_outlier_cycle_index = benchdb.get_true_outlier_cycle_index(
-            df_selected_cell)
+            df_selected_cell
+        )
         print(f"True outlier cycle index:")
         print(true_outlier_cycle_index)
 
@@ -362,65 +355,20 @@ if __name__ == "__main__":
         # If the true outlier cycle index is not known,
         # cycling data will be plotted without labels
         benchdb.plot_cycle_data(
-            df_selected_cell_without_labels,
-            true_outlier_cycle_index)
+            df_selected_cell_without_labels, true_outlier_cycle_index
+        )
 
         output_fig_filename = (
-            "cycle_data_with_labels_"
-            + selected_cell_label
-            + ".png")
+            "cycle_data_with_labels_" + selected_cell_label + ".png"
+        )
 
-        fig_output_path = (
-            selected_cell_artifacts_dir.joinpath(output_fig_filename))
+        fig_output_path = selected_cell_artifacts_dir.joinpath(
+            output_fig_filename
+        )
 
-        plt.savefig(
-            fig_output_path,
-            dpi=600,
-            bbox_inches="tight")
-
-        plt.close()
-
-        # -------------------------------------------------------------------
-        # Plot the bubble chart and label the true outliers
-        # Robust bubble size from median and flexible MAD scores
-        bubble_size_robust = bviz.calculate_robust_bubble_size(
-            df_features_per_cell["max_diff_dQ"],
-            df_features_per_cell["max_diff_dV"],
-            mad_factor=None)
-
-        # Plot the bubble chart and label the outliers
-        axplot = bviz.plot_bubble_chart(
-            xseries=df_features_per_cell["log_max_diff_dQ"],
-            yseries=df_features_per_cell["log_max_diff_dV"],
-            bubble_size=bubble_size_robust,
-            unique_cycle_count=unique_cycle_count,
-            cycle_outlier_idx_label=true_outlier_cycle_index)
-
-        axplot.set_title(
-            f"Cell {selected_cell_label}", fontsize=13)
-
-        axplot.set_xlabel(
-            r"$\log(\Delta Q_{\mathrm{scaled,max,cyc}})$ [Ah]",
-            fontsize = 12)
-
-        axplot.set_ylabel(
-            r"$\log(\Delta V_{\mathrm{scaled,max,cyc}})$ [V]",
-            fontsize = 12)
-
-        output_fig_filename = (
-            "log_bubble_plot_"
-            + selected_cell_label
-            + ".png")
-
-        fig_output_path = (
-            selected_cell_artifacts_dir.joinpath(output_fig_filename))
-
-        plt.savefig(
-            fig_output_path,
-            dpi=600,
-            bbox_inches="tight")
+        plt.savefig(fig_output_path, dpi=600, bbox_inches="tight")
 
         plt.close()
 
         print(f"END OF TRAIN CELL EVALUATION {selected_cell_label}")
-        print("*"*170)
+        print("*" * 170)
