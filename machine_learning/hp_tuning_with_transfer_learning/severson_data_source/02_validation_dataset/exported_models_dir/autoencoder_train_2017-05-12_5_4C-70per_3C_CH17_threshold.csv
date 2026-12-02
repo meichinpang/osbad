@@ -1,2 +1,2 @@
 ml_model,cell_index,threshold,val_mean_mcc,n_val_cells
-autoencoder,2017-05-12_5_4C-70per_3C_CH17,0.17,0.9548560814827595,23
+autoencoder,2017-05-12_5_4C-70per_3C_CH17,0.19054607179632482,0.9727962452458518,23
