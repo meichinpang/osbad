@@ -39,12 +39,12 @@ ROBUST_SCALE = False
 
 if ROBUST_SCALE:
     SCORE_MAP_XLABEL = (
-        r"Robust score of $\log(\Delta Q_{\mathrm{scaled,max,cyc}})$")
+        r"Robust score of $\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$")
     SCORE_MAP_YLABEL = (
-        r"Robust score of $\log(\Delta V_{\mathrm{scaled,max,cyc}})$")
+        r"Robust score of $\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$")
 else:
-    SCORE_MAP_XLABEL = r"$\log(\Delta Q_{\mathrm{scaled,max,cyc}})$ [Ah]"
-    SCORE_MAP_YLABEL = r"$\log(\Delta V_{\mathrm{scaled,max,cyc}})$ [V]"
+    SCORE_MAP_XLABEL = r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
+    SCORE_MAP_YLABEL = r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
 
 current_path = Path(__file__).resolve()
 
