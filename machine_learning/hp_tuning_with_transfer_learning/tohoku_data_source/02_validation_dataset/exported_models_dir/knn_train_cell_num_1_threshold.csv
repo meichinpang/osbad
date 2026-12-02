@@ -1,0 +1,2 @@
+ml_model,cell_index,threshold,n_val_cells
+knn,cell_num_1,0.24677589905202654,4
