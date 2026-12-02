@@ -20,6 +20,8 @@ Key features:
       Saves the figure to the cell's artifacts directory and can display it.
     - ``load_features_db``: Load precomputed features (train or
       test) for the selected cell from a DuckDB features database.
+    - ``load_unique_cell_index``: Load only the cell labels of a dataset
+      table, without loading the full table into memory.
 
 Example:
     .. code-block::
@@ -42,6 +44,41 @@ import pandas as pd
 import osbad.config as bconf
 import osbad.plotstyle as bstyle
 import osbad.viz as bviz
+
+
+def load_unique_cell_index(
+    db_filepath: Union[pathlib.PosixPath, str],
+    table_name: str,
+) -> np.ndarray:
+    """Load the unique cell labels of a dataset table in storage order.
+
+    Only the ``cell_index`` column is read, so the full table (several GB
+    for the Severson datasets) is not loaded into memory. The order matches
+    ``df["cell_index"].unique()`` on the full table.
+
+    Args:
+        db_filepath (Union[pathlib.PosixPath, str]): Path to the DuckDB
+            database file.
+        table_name (str): Name of the dataset table, e.g.
+            ``"df_train_dataset_sv"``.
+
+    Returns:
+        np.ndarray: Unique cell labels in the order they first appear.
+
+    Example:
+        .. code-block::
+
+            unique_cell_index_train = load_unique_cell_index(
+                db_filepath, "df_train_dataset_sv")
+    """
+    with duckdb.connect(str(db_filepath), read_only=True) as con:
+        df_cells = con.execute(
+            f"SELECT cell_index FROM {table_name} "
+            "GROUP BY cell_index ORDER BY min(rowid)"
+        ).fetchdf()
+
+    return df_cells["cell_index"].to_numpy()
+
 
 class BenchDB:
     """Load and analyze benchmarking datasets for a single cell.
@@ -74,7 +111,8 @@ class BenchDB:
 
     def load_benchmark_dataset(
         self,
-        dataset_type="train") -> pd.DataFrame: # type: ignore
+        dataset_type="train",
+        table_name: str | None = None) -> pd.DataFrame: # type: ignore
         """
         Load benchmarking dataset for the selected cell from DuckDB.
 
@@ -90,7 +128,12 @@ class BenchDB:
                 ``df_train_dataset_sv``.
                 - ``"test"``: Load test dataset from
                 ``df_test_dataset_sv``.
-                Defaults to ``"train"``.
+                Defaults to ``"train"``. Ignored if ``table_name`` is
+                given.
+            table_name (str | None, optional): Name of the table to load,
+                e.g. ``"df_tohoku_dataset"`` for a database that stores
+                all cells in one table. Defaults to None, which selects
+                the table from ``dataset_type``.
 
         Returns:
             pd.DataFrame: Benchmarking dataset filtered for the selected
@@ -126,25 +169,29 @@ class BenchDB:
         if os.path.exists(self._db_filepath):
             print("Database is found in the given filepath.")
             print(f"Loading benchmarking dataset now...")
-            # Create a DuckDB connection
-            con = duckdb.connect(
-                self._db_filepath,
-                read_only=True)
 
-            if dataset_type == "train":
-                df_duckdb = con.execute(
-                    "SELECT * FROM df_train_dataset_sv").fetchdf()
-            elif dataset_type == "test":
-                df_duckdb = con.execute(
-                    "SELECT * FROM df_test_dataset_sv").fetchdf()
+            if table_name is None:
+                if dataset_type == "train":
+                    table_name = "df_train_dataset_sv"
+                elif dataset_type == "test":
+                    table_name = "df_test_dataset_sv"
 
-            # Filter dataset for specific selected cell only
-            assert (self._selected_cell_label
-                in df_duckdb["cell_index"].unique()), (
+            # Query only the selected cell: loading the full table first
+            # needs several GB of memory. The row position in the table is
+            # kept as the index, as with filtering the full table.
+            with duckdb.connect(
+                    str(self._db_filepath), read_only=True) as con:
+                df_selected_cell = con.execute(
+                    "SELECT rowid AS _row_position, * "
+                    + f"FROM {table_name} WHERE cell_index = ? "
+                    + "ORDER BY rowid",
+                    [self._selected_cell_label]).fetchdf()
+
+            df_selected_cell = df_selected_cell.set_index(
+                "_row_position").rename_axis(None)
+
+            assert len(df_selected_cell) > 0, (
                 f"{self._selected_cell_label} does not exist in database")
-
-            df_selected_cell = df_duckdb[
-                df_duckdb["cell_index"] == self._selected_cell_label]
 
             print("*"*100)
 

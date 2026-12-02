@@ -22,6 +22,8 @@ Key features:
     - ``summarize_eval_metrics``: Aggregates per-cell evaluation metrics
       into a single row per model, reporting the mean and the standard
       deviation of each metric across the evaluated cells.
+    - ``check_evaluated_cells``: Checks that every model was evaluated on
+      exactly the expected cells before the metrics are compared.
 
     .. code-block:: python
 
@@ -463,3 +465,90 @@ def summarize_eval_metrics(
     df_summary_metrics = pd.DataFrame(summary_dict).reset_index()
 
     return df_summary_metrics
+
+
+def check_evaluated_cells(
+    df_eval_metrics: pd.DataFrame,
+    expected_cells: list,
+    expected_models: Union[list, None] = None) -> None:
+    """
+    Check that every model was evaluated on exactly the expected cells.
+
+    Use this check before summarizing or plotting per-cell metrics, so
+    that a missing or extra cell does not silently change the averages
+    of a model.
+
+    Args:
+        df_eval_metrics (pd.DataFrame): Per-cell evaluation metrics
+            containing the columns ``ml_model`` and ``cell_index``.
+        expected_cells (list): Cell labels that each model must have
+            been evaluated on.
+        expected_models (list, optional): Model names that must be
+            present in ``df_eval_metrics``. If ``None``, only the models
+            found in ``df_eval_metrics`` are checked. Defaults to
+            ``None``.
+
+    Raises:
+        KeyError: If ``ml_model`` or ``cell_index`` is missing from
+            ``df_eval_metrics``.
+        ValueError: If a model is missing, or if any model has missing
+            or unexpected cells. The message lists every problem found.
+
+    Example:
+        .. code-block::
+
+            modval.check_evaluated_cells(
+                df_eval_metrics=df_eval_metrics_test,
+                expected_cells=unique_cell_index_test,
+                expected_models=list(MODEL_LABELS))
+
+    .. note::
+
+        Duplicate rows of the same ``ml_model`` and ``cell_index`` are
+        not reported, because :func:`summarize_eval_metrics` drops them
+        by default.
+    """
+    missing_columns = [
+        column for column in ["ml_model", "cell_index"]
+        if column not in df_eval_metrics.columns]
+
+    if missing_columns:
+        raise KeyError(
+            "Missing required columns in df_eval_metrics: "
+            f"{missing_columns}")
+
+    expected_cell_set = set(expected_cells)
+    found_models = list(df_eval_metrics["ml_model"].unique())
+
+    problems = []
+
+    if expected_models is not None:
+        missing_models = [
+            model for model in expected_models
+            if model not in found_models]
+        if missing_models:
+            problems.append(f"missing models: {missing_models}")
+
+    for model in found_models:
+        evaluated_cells = set(
+            df_eval_metrics.loc[
+                df_eval_metrics["ml_model"] == model, "cell_index"])
+
+        missing_cells = sorted(expected_cell_set - evaluated_cells)
+        extra_cells = sorted(evaluated_cells - expected_cell_set)
+
+        if missing_cells:
+            problems.append(f"{model} has missing cells: {missing_cells}")
+        if extra_cells:
+            problems.append(
+                f"{model} has unexpected cells: {extra_cells}")
+
+    if problems:
+        raise ValueError(
+            "Evaluated cells do not match the expected cells:\n- "
+            + "\n- ".join(problems))
+
+    n_cells = len(expected_cell_set)
+    print(
+        f"All {len(found_models)} models evaluated on the {n_cells} "
+        f"expected {'cell' if n_cells == 1 else 'cells'}.")
