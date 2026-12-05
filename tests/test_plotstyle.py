@@ -238,7 +238,7 @@ def _render_sample_figure() -> None:
     fig, (ax1, ax2) = plt.subplots(1, 2)
     ax1.plot([-1, 2], [-3, 4])
     ax1.set_xlabel(r"Discharge capacity, $Q_\mathrm{dis}$ [Ah]")
-    ax1.set_ylabel(r"$\log(\Delta V_{\mathrm{scaled,max,cyc}})$ [V]")
+    ax1.set_ylabel(r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$")
     ax1.set_title("Cell 2017-05-12_5_4C-50per_3C_CH13")
     ax2.plot([1, 2], [3e-5, 4e2])
     ax2.set_yscale("log")
