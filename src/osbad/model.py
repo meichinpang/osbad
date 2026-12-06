@@ -38,7 +38,6 @@ from typing import Any, Callable, Dict, List, Literal, Tuple, Union
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.text as mpl_text
-import matplotlib.transforms as mpl_transforms
 import numpy as np
 from matplotlib import cm
 import pyod
@@ -57,6 +56,7 @@ import osbad.config as bconf
 import osbad.modval as modval
 import osbad.plotstyle as bstyle
 import osbad.stats as bstats
+import osbad.viz as bviz
 from osbad.config import CustomFormatter
 
 SELECTED_FEATURE_COLS = ("log_max_diff_dQ", "log_max_diff_dV")
@@ -467,6 +467,9 @@ class ModelRunner:
         """
         Move a textbox to the candidate position that hides the fewest points.
 
+        Thin wrapper around ``osbad.viz.place_textbox_away_from_points``,
+        which is shared with ``osbad.viz.plot_bubble_chart``.
+
         Candidate positions are the corners and edge centers of the axes,
         tried in order. The textbox goes to the first candidate with the
         lowest overlap count. Overlap with ``priority_xy`` points and
@@ -500,56 +503,13 @@ class ModelRunner:
             >>> box.get_position()
             (0.02, 0.98)
         """
-        # (x, y, horizontal alignment, vertical alignment) in axes coords
-        candidates = [
-            (0.98, 0.98, "right", "top"),
-            (0.02, 0.98, "left", "top"),
-            (0.50, 0.98, "center", "top"),
-            (0.98, 0.02, "right", "bottom"),
-            (0.02, 0.02, "left", "bottom"),
-            (0.50, 0.02, "center", "bottom"),
-            (0.98, 0.50, "right", "center"),
-            (0.02, 0.50, "left", "center"),
-        ]
-
-        renderer = ax.figure.canvas.get_renderer()
-        priority_px = ax.transData.transform(
-            np.asarray(priority_xy, dtype=float).reshape(-1, 2))
-        other_px = ax.transData.transform(
-            np.asarray(other_xy, dtype=float).reshape(-1, 2))
-        artist_bboxes = [
-            artist.get_window_extent(renderer)
-            for artist in priority_artists]
-
-        def count_inside(bbox, points_px):
-            return int(np.sum(
-                (points_px[:, 0] >= bbox.x0) & (points_px[:, 0] <= bbox.x1)
-                & (points_px[:, 1] >= bbox.y0) & (points_px[:, 1] <= bbox.y1)))
-
-        best_candidate = candidates[0]
-        best_score = None
-        for x, y, ha, va in candidates:
-            textbox.set_position((x, y))
-            textbox.set_ha(ha)
-            textbox.set_va(va)
-            bbox = textbox.get_window_extent(renderer)
-            bbox = mpl_transforms.Bbox.from_extents(
-                bbox.x0 - marker_pad_px, bbox.y0 - marker_pad_px,
-                bbox.x1 + marker_pad_px, bbox.y1 + marker_pad_px)
-
-            n_priority = count_inside(bbox, priority_px) + sum(
-                bbox.overlaps(artist_bbox) for artist_bbox in artist_bboxes)
-            score = (n_priority, count_inside(bbox, other_px))
-
-            if best_score is None or score < best_score:
-                best_candidate, best_score = (x, y, ha, va), score
-            if score == (0, 0):
-                break
-
-        x, y, ha, va = best_candidate
-        textbox.set_position((x, y))
-        textbox.set_ha(ha)
-        textbox.set_va(va)
+        bviz.place_textbox_away_from_points(
+            ax=ax,
+            textbox=textbox,
+            priority_xy=priority_xy,
+            priority_artists=priority_artists,
+            other_xy=other_xy,
+            marker_pad_px=marker_pad_px)
 
     def predict_anomaly_score_map(
         self,

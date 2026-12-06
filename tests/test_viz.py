@@ -41,3 +41,36 @@ class TestHistBoxplot:
         ax = bviz.hist_boxplot(data)
         assert isinstance(ax, matplotlib.axes.Axes)
         matplotlib.pyplot.close("all")
+
+
+class TestPlotBubbleChart:
+    """Tests for the textbox placement in :func:`osbad.viz.plot_bubble_chart`."""
+
+    def test_best_textbox_does_not_cover_bubbles(self):
+        # Large anomalous bubble in the top-right corner, where the old
+        # fixed textbox position would cover it
+        x = np.array([0.0, 0.1, 0.2, 10.0])
+        y = np.array([0.0, 0.1, 0.2, 10.0])
+        bubble_size = np.array([1.0, 1.0, 1.0, 20.0])
+
+        ax = bviz.plot_bubble_chart(
+            xseries=pd.Series(x),
+            yseries=pd.Series(y),
+            bubble_size=bubble_size,
+            unique_cycle_count=np.arange(4),
+            cycle_outlier_idx_label=np.array([3]),
+        )
+
+        fig = ax.figure
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        textbox = next(
+            t for t in ax.texts if "Anomalous cycles" in t.get_text())
+        bbox = textbox.get_window_extent(renderer)
+        points_px = ax.transData.transform(np.column_stack([x, y]))
+        radii_px = np.sqrt(bubble_size * 100) / 2 * fig.dpi / 72
+
+        for (px, py), r in zip(points_px, radii_px):
+            assert (px + r < bbox.x0 or px - r > bbox.x1
+                    or py + r < bbox.y0 or py - r > bbox.y1)
+        matplotlib.pyplot.close("all")

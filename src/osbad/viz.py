@@ -941,6 +941,134 @@ def calculate_bubble_size_ratio(df_variable: pd.Series | np.ndarray) -> pd.Serie
     return scaling_ratio
 
 
+def place_textbox_away_from_points(
+    ax: mpl.axes.Axes,
+    textbox: mpl.text.Text,
+    priority_xy: np.ndarray,
+    priority_artists: list[mpl.text.Text],
+    other_xy: np.ndarray,
+    marker_pad_px: float = 10.0,
+    priority_radii_px: np.ndarray | None = None,
+    other_radii_px: np.ndarray | None = None,
+) -> None:
+    """
+    Move a textbox to the candidate position that hides the fewest points.
+
+    Candidate positions are the corners and edge centers of the axes,
+    tried in order. The textbox goes to the first candidate with the
+    lowest overlap count. Overlap with ``priority_xy`` points and
+    ``priority_artists`` always outweighs overlap with ``other_xy``.
+    Set the final axis limits before calling this function, because the
+    overlap check uses the current data-to-pixel transform.
+
+    Args:
+        ax (mpl.axes.Axes): Axes that contains the textbox.
+        textbox (mpl.text.Text): Textbox in axes coordinates to move.
+        priority_xy (np.ndarray): Data points of shape (n, 2) that the
+            textbox must not cover, e.g. anomalous cycles.
+        priority_artists (list[mpl.text.Text]): Artists that the textbox
+            must not cover, e.g. labels of the anomalous cycles.
+        other_xy (np.ndarray): Data points of shape (m, 2) that the
+            textbox should preferably not cover.
+        marker_pad_px (float, optional): Padding in pixels added around
+            the textbox to account for the marker size. Defaults to 10.
+        priority_radii_px (np.ndarray | None, optional): Marker radius in
+            pixels of each ``priority_xy`` point, e.g. for bubbles of
+            different sizes. Defaults to None (radius 0).
+        other_radii_px (np.ndarray | None, optional): Marker radius in
+            pixels of each ``other_xy`` point. Defaults to None
+            (radius 0).
+
+    Returns:
+        None: The textbox position and alignment are updated in place.
+
+    Example:
+        >>> import matplotlib
+        >>> matplotlib.use("Agg")
+        >>> import matplotlib.pyplot as plt
+        >>> fig, ax = plt.subplots()
+        >>> _ = ax.scatter([0.95], [0.95])
+        >>> _ = ax.set_xlim(0, 1), ax.set_ylim(0, 1)
+        >>> box = ax.text(0.98, 0.98, "info", transform=ax.transAxes)
+        >>> place_textbox_away_from_points(
+        ...     ax, box, np.array([[0.95, 0.95]]), [], np.empty((0, 2)))
+        >>> box.get_position()
+        (0.02, 0.98)
+        >>> box = ax.text(0.98, 0.98, "info", transform=ax.transAxes)
+        >>> place_textbox_away_from_points(
+        ...     ax, box, np.empty((0, 2)), [], np.array([[0.5, 0.5]]),
+        ...     other_radii_px=np.array([1000.0]))
+        >>> box.get_position()
+        (0.98, 0.98)
+    """
+    # (x, y, horizontal alignment, vertical alignment) in axes coords
+    candidates = [
+        (0.98, 0.98, "right", "top"),
+        (0.02, 0.98, "left", "top"),
+        (0.50, 0.98, "center", "top"),
+        (0.98, 0.02, "right", "bottom"),
+        (0.02, 0.02, "left", "bottom"),
+        (0.50, 0.02, "center", "bottom"),
+        (0.98, 0.50, "right", "center"),
+        (0.02, 0.50, "left", "center"),
+    ]
+
+    renderer = ax.figure.canvas.get_renderer()
+
+    def to_px(xy, radii):
+        points_px = ax.transData.transform(
+            np.asarray(xy, dtype=float).reshape(-1, 2))
+        if radii is None:
+            radii = np.zeros(len(points_px))
+        return points_px, np.asarray(radii, dtype=float).reshape(-1)
+
+    priority_px, priority_r = to_px(priority_xy, priority_radii_px)
+    other_px, other_r = to_px(other_xy, other_radii_px)
+    artist_bboxes = [
+        artist.get_window_extent(renderer)
+        for artist in priority_artists]
+
+    def count_overlaps(bbox, points_px, radii):
+        # Square approximation of each marker: a point overlaps if its
+        # marker extent (radius + padding) reaches the textbox
+        dx = np.maximum.reduce([
+            bbox.x0 - points_px[:, 0],
+            points_px[:, 0] - bbox.x1,
+            np.zeros(len(points_px))])
+        dy = np.maximum.reduce([
+            bbox.y0 - points_px[:, 1],
+            points_px[:, 1] - bbox.y1,
+            np.zeros(len(points_px))])
+        reach = radii + marker_pad_px
+        return int(np.sum((dx <= reach) & (dy <= reach)))
+
+    best_candidate = candidates[0]
+    best_score = None
+    for x, y, ha, va in candidates:
+        textbox.set_position((x, y))
+        textbox.set_ha(ha)
+        textbox.set_va(va)
+        bbox = textbox.get_window_extent(renderer)
+        padded_bbox = mpl.transforms.Bbox.from_extents(
+            bbox.x0 - marker_pad_px, bbox.y0 - marker_pad_px,
+            bbox.x1 + marker_pad_px, bbox.y1 + marker_pad_px)
+
+        n_priority = count_overlaps(bbox, priority_px, priority_r) + sum(
+            padded_bbox.overlaps(artist_bbox)
+            for artist_bbox in artist_bboxes)
+        score = (n_priority, count_overlaps(bbox, other_px, other_r))
+
+        if best_score is None or score < best_score:
+            best_candidate, best_score = (x, y, ha, va), score
+        if score == (0, 0):
+            break
+
+    x, y, ha, va = best_candidate
+    textbox.set_position((x, y))
+    textbox.set_ha(ha)
+    textbox.set_va(va)
+
+
 def plot_bubble_chart(
     xseries: pd.Series,
     yseries: pd.Series,
@@ -948,7 +1076,7 @@ def plot_bubble_chart(
     unique_cycle_count: np.ndarray | pd.Series = None,
     cycle_outlier_idx_label: np.ndarray = None,
     square_grid: bool = False,
-    textbox_position: str = "inside",
+    textbox_position: str | tuple[float, float] = "best",
 ) -> mpl.axes._axes.Axes:
     """
     Plot the bubble chart of each feature with scalable bubble size ratio
@@ -968,10 +1096,14 @@ def plot_bubble_chart(
         square_grid (bool, optional):
             Define square grid with equal distance for x-axis and y-axis.
             Defaults to False.
-        textbox_position (str, optional):
+        textbox_position (str | tuple[float, float], optional):
             Placement of the annotation textbox listing anomalous cycles.
-            Use ``"inside"`` to position it within the axes; any other value
-            places it below the axes. Defaults to ``"inside"``.
+            ``"best"`` picks the corner or edge center of the axes that
+            covers the fewest bubbles, giving priority to the anomalous
+            cycles and their labels. ``"inside"`` uses the fixed top-right
+            position. A tuple ``(x, y)`` in axes coordinates places the top
+            center of the textbox at that point. Any other value places it
+            below the axes. Defaults to ``"best"``.
 
     Returns:
         mpl.axes._axes.Axes: Matplotlib axes for additional external
@@ -1021,9 +1153,15 @@ def plot_bubble_chart(
         xseries = pd.Series(xseries)
 
     # scatterplot for all data
+    bubble_area = np.abs(np.asarray(bubble_size, dtype=float)) * 100
     ax.scatter(
-        xseries, yseries, s=np.abs(bubble_size) * 100, alpha=0.5, marker="o", c="salmon"
+        xseries, yseries, s=bubble_area, alpha=0.5, marker="o", c="salmon"
     )
+
+    textbox = None
+    cycle_labels = []
+    outlier_xy = np.empty((0, 2))
+    outlier_mask = np.zeros(len(xseries), dtype=bool)
 
     if unique_cycle_count is not None:
 
@@ -1046,7 +1184,7 @@ def plot_bubble_chart(
                     print(f"x-position of the text: {xseries[int(cycle)]}")
                     print(f"y-position of the text: {yseries[int(cycle)]}")
                     print("-" * 70)
-                    ax.text(
+                    cycle_label = ax.text(
                         # x-position of the text
                         x=xseries[int(cycle)],
                         # y-position of the text
@@ -1058,6 +1196,13 @@ def plot_bubble_chart(
                         color="black",
                         weight="bold",
                     )
+                    cycle_labels.append(cycle_label)
+
+            outlier_mask = np.isin(
+                unique_cycle_count.to_numpy(), cycle_outlier_idx_label)
+            outlier_xy = np.column_stack([
+                xseries.to_numpy()[outlier_mask],
+                np.asarray(yseries)[outlier_mask]])
 
             # properties for bbox
             props = dict(boxstyle="round", facecolor="wheat", alpha=0.5)
@@ -1065,8 +1210,9 @@ def plot_bubble_chart(
             # Create textbox to annotate anomalous cycle
             textstr = "\n".join((r"Anomalous cycles:", f"{cycle_outlier_idx_label}"))
 
-            if textbox_position == "inside":
-                ax.text(
+            if textbox_position in ("best", "inside") or isinstance(
+                    textbox_position, tuple):
+                textbox = ax.text(
                     0.75,
                     0.95,
                     textstr,
@@ -1076,6 +1222,8 @@ def plot_bubble_chart(
                     va="top",
                     bbox=props,
                 )
+                if isinstance(textbox_position, tuple):
+                    textbox.set_position(textbox_position)
             else:
                 ax.text(
                     0.5,
@@ -1117,6 +1265,29 @@ def plot_bubble_chart(
 
         ax.set_xticks(xticks)
         ax.set_yticks(yticks)
+
+    if textbox is not None and textbox_position == "best":
+        # Apply pending autoscaling so that the data-to-pixel transform
+        # used for the overlap check matches the final axis limits
+        ax.get_xlim()
+        ax.get_ylim()
+
+        # Scatter size is the marker area in points^2
+        bubble_radii_px = (
+            np.sqrt(np.broadcast_to(bubble_area, len(xseries)))
+            / 2 * fig.dpi / 72)
+        all_xy = np.column_stack([xseries.to_numpy(), np.asarray(yseries)])
+
+        place_textbox_away_from_points(
+            ax=ax,
+            textbox=textbox,
+            priority_xy=outlier_xy,
+            priority_artists=cycle_labels,
+            other_xy=all_xy[~outlier_mask],
+            marker_pad_px=2.0,
+            priority_radii_px=bubble_radii_px[outlier_mask],
+            other_radii_px=bubble_radii_px[~outlier_mask],
+        )
 
     return ax
 
