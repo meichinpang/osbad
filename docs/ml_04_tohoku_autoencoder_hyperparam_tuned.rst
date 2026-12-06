@@ -14,8 +14,12 @@ Prerequisites
 
   * A TeX distribution (e.g., TeX Live/MacTeX/MiKTeX), dvipng, and fonts
     like cm-super.
-  * Don't have LaTeX installed? Either install it, or set
-    ``rcParams["text.usetex"] = False``.
+  * Figure styling is handled by ``osbad.plotstyle``. By default
+    (``use_latex_for_fig: auto`` in ``plotstyle.yaml``), LaTeX is used when it is
+    installed and the code is not running on Databricks; otherwise figures
+    fall back to Matplotlib's built-in mathtext renderer, so no change is
+    needed. Set ``use_latex_for_fig`` to ``true`` or ``false`` to force a mode, or
+    call ``bstyle.apply_style(use_latex=False)`` in a notebook.
 
 Before running the example in the
 ``machine_learning/hp_tuning_with_transfer_learning`` section, please
@@ -39,7 +43,6 @@ Import the libraries into your local development environment, including the
 
 * ``Path`` is used for robust, cross-platform file paths.
 * ``pprint`` pretty-prints data structures for readable diagnostics.
-* ``duckdb`` is the embedded analytical database engine storing the dataset.
 * ``optuna`` is a hyperparameter optimization framework used to search for
   the best model configuration.
 * ``EmpiricalCovariance`` from scikit-learn is used to compute the
@@ -47,7 +50,8 @@ Import the libraries into your local development environment, including the
 * ``bconf``: project config utilities (e.g., where to write artifacts).
 * ``hp``: hyperparameter tuning utilities including the objective function,
   aggregation of best trials, and Pareto front visualization.
-* ``BenchDB``: a thin layer around DuckDB that provides convenience loaders.
+* ``BenchDB``, ``load_unique_cell_index``: a thin layer around DuckDB that
+  provides convenience loaders.
 * ``ModelRunner``, ``modval``, ``bviz``: modeling, model validation, and
   visualization helpers for the benchmarking study.
 
@@ -58,7 +62,6 @@ Import the libraries into your local development environment, including the
     import pprint
 
     # Third-party libraries
-    import duckdb
     import pandas as pd
     import matplotlib.pyplot as plt
     import numpy as np
@@ -69,19 +72,22 @@ Import the libraries into your local development environment, including the
     import osbad.config as bconf
     import osbad.hyperparam as hp
     import osbad.modval as modval
+    import osbad.plotstyle as bstyle
     import osbad.viz as bviz
-    from osbad.database import BenchDB
+    from osbad.database import BenchDB, load_unique_cell_index
     from osbad.model import ModelRunner
+
+    # Apply the shared figure style: LaTeX if available, otherwise mathtext
+    bstyle.apply_style()
 
 Step-2: Load Benchmarking Dataset
 ------------------------------------
 
 * Define the path to the DuckDB database file (``tohoku_benchmark_dataset.db``)
   using the ``DB_DIR`` from ``bconf``.
-* Create a DuckDB connection (read-only) and load the full Tohoku dataset
-  from the ``df_tohoku_dataset`` table.
-* Drop the additional index column and retrieve the unique cell indices
-  available in the dataset.
+* Load only the unique cell indices from the ``df_tohoku_dataset`` table
+  with ``load_unique_cell_index``. The cycling data is loaded later for the
+  selected cell only.
 
 .. code-block:: python
 
@@ -90,21 +96,12 @@ Step-2: Load Benchmarking Dataset
 
     db_filepath = DB_DIR.joinpath("tohoku_benchmark_dataset.db")
 
-    # Create a DuckDB connection
-    con = duckdb.connect(
-        db_filepath,
-        read_only=True)
+    # Table with the cycling data of all Tohoku cells
+    TOHOKU_TABLE_NAME = "df_tohoku_dataset"
 
-    # Load all training dataset from duckdb
-    df_duckdb = con.execute(
-        "SELECT * FROM df_tohoku_dataset").fetchdf()
-
-    # Drop the additional index column
-    df_duckdb = df_duckdb.drop(
-        columns="__index_level_0__",
-        errors="ignore")
-
-    unique_cell_index_train = df_duckdb["cell_index"].unique()
+    # Load only the cell labels; the cycling data is loaded per cell
+    unique_cell_index_train = load_unique_cell_index(
+        db_filepath, TOHOKU_TABLE_NAME)
     print(unique_cell_index_train)
 
 Step-3: Filter Dataset for a Selected Cell
@@ -118,8 +115,9 @@ Step-3: Filter Dataset for a Selected Cell
   the experimental data corresponding to one unique cell.
 * Create an artifacts folder for that cell, where you can save figures,
   tables, or model outputs related to this cell.
-* Filter the loaded dataset for the selected cell only.
 * Initialize ``BenchDB`` for the selected cell.
+* Load only the cycling data of the selected cell from the database and
+  drop the additional index column.
 
 .. code-block:: python
 
@@ -132,14 +130,15 @@ Step-3: Filter Dataset for a Selected Cell
     selected_cell_artifacts_dir = bconf.artifacts_output_dir(
         selected_cell_label)
 
-    # Filter dataset for specific selected cell only
-    df_selected_cell = df_duckdb[
-        df_duckdb["cell_index"] == selected_cell_label]
-
     # Import the BenchDB class
     benchdb = BenchDB(
         db_filepath,
         selected_cell_label)
+
+    # Load only the cycling data of the selected cell
+    df_selected_cell = benchdb.load_benchmark_dataset(
+        table_name=TOHOKU_TABLE_NAME
+    ).drop(columns="__index_level_0__", errors="ignore")
 
 Step-4: Drop True Labels
 -----------------------------
@@ -528,15 +527,14 @@ Step-13: Predict Probabilistic Anomaly Score Map
   anomaly scores (outlier probability).
 * The anomaly score map uses the tuned threshold from the hyperparameter
   optimization.
-* Two different ``grid_offset`` values are shown to demonstrate how the
-  grid resolution affects the visualization.
+* The grid extends 10% of each feature's range beyond the data
+  (``grid_offset_ratio=0.1``), so the anomaly score map is shown
+  in full for every model.
 
-Anomaly score map with grid offset = 1
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Anomaly score map
+^^^^^^^^^^^^^^^^^
 
 .. code-block:: python
-
-    grid_offset_size = 1
 
     axplot = runner.predict_anomaly_score_map(
         selected_model=model,
@@ -544,9 +542,10 @@ Anomaly score map with grid offset = 1
         xoutliers=df_outliers_pred["max_discharge_capacity"],
         youtliers=df_outliers_pred["norm_mahal_dist"],
         pred_outliers_index=pred_outlier_indices,
+        refit=True,
         threshold=param_dict["threshold"],
         square_grid=False,
-        grid_offset=grid_offset_size
+        grid_offset_ratio=0.1,
     )
 
     axplot.set_xlabel(
@@ -557,7 +556,7 @@ Anomaly score map with grid offset = 1
         fontsize=12)
 
     output_fig_filename = (
-        f"autoencoder_grid_offset_size_{grid_offset_size}_"
+        "autoencoder_"
         + selected_cell_label
         + ".png")
 
@@ -572,57 +571,10 @@ Anomaly score map with grid offset = 1
 
     plt.show()
 
-.. image:: docs_figure/ml_04_tohoku_autoencoder_hyperparam_tuned/autoencoder_grid_offset_size_1_cell_num_1.png
+.. image:: docs_figure/ml_04_tohoku_autoencoder_hyperparam_tuned/autoencoder_cell_num_1.png
    :height: 418px
    :width: 600px
-   :alt: Anomaly score map for ``cell_num_1`` with grid offset size 1
-   :align: center
-
-Anomaly score map with grid offset = 50
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-.. code-block:: python
-
-    grid_offset_size = 50
-
-    axplot = runner.predict_anomaly_score_map(
-        selected_model=model,
-        model_name="Autoencoder",
-        xoutliers=df_outliers_pred["max_discharge_capacity"],
-        youtliers=df_outliers_pred["norm_mahal_dist"],
-        pred_outliers_index=pred_outlier_indices,
-        threshold=param_dict["threshold"],
-        square_grid=False,
-        grid_offset=grid_offset_size
-    )
-
-    axplot.set_xlabel(
-        r"Maximum discharge capacity per cycle",
-        fontsize=12)
-    axplot.set_ylabel(
-        r"Normalized Mahalanobis distance",
-        fontsize=12)
-
-    output_fig_filename = (
-        f"autoencoder_grid_offset_size_{grid_offset_size}_"
-        + selected_cell_label
-        + ".png")
-
-    fig_output_path = (
-        selected_cell_artifacts_dir
-        .joinpath(output_fig_filename))
-
-    plt.savefig(
-        fig_output_path,
-        dpi=600,
-        bbox_inches="tight")
-
-    plt.show()
-
-.. image:: docs_figure/ml_04_tohoku_autoencoder_hyperparam_tuned/autoencoder_grid_offset_size_50_cell_num_1.png
-   :height: 418px
-   :width: 600px
-   :alt: Anomaly score map for ``cell_num_1`` with grid offset size 50
+   :alt: Anomaly score map for ``cell_num_1``
    :align: center
 
 The figure shows the anomaly score map produced by the hyperparameter-tuned

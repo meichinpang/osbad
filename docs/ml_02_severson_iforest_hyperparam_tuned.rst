@@ -8,15 +8,20 @@ Prerequisites
 * Files on disk:
 
   * ``database/train_dataset_severson.db`` (benchmark labels per cycle)
-  * ``database/train_features_severson.db`` (precomputed features per cycle)
+  * ``database/train_features_severson_improved.db`` (precomputed features
+    per cycle)
 
 * (Optional) LaTeX installation if you want Matplotlib to render text with
   LaTeX:
 
   * A TeX distribution (e.g., TeX Live/MacTeX/MiKTeX), dvipng, and fonts
     like cm-super.
-  * Don't have LaTeX installed? Either install it, or set
-    ``rcParams["text.usetex"] = False``.
+  * Figure styling is handled by ``osbad.plotstyle``. By default
+    (``use_latex_for_fig: auto`` in ``plotstyle.yaml``), LaTeX is used when it is
+    installed and the code is not running on Databricks; otherwise figures
+    fall back to Matplotlib's built-in mathtext renderer, so no change is
+    needed. Set ``use_latex_for_fig`` to ``true`` or ``false`` to force a mode, or
+    call ``bstyle.apply_style(use_latex=False)`` in a notebook.
 
 Before running the example in the
 ``machine_learning/hp_tuning_with_transfer_learning`` section, please
@@ -67,9 +72,13 @@ Import the libraries into your local development environment, including the
     import osbad.config as bconf
     import osbad.hyperparam as hp
     import osbad.modval as modval
+    import osbad.plotstyle as bstyle
     import osbad.viz as bviz
     from osbad.database import BenchDB
     from osbad.model import ModelRunner
+
+    # Apply the shared figure style: LaTeX if available, otherwise mathtext
+    bstyle.apply_style()
 
 Step-2: Load Benchmarking Dataset
 ------------------------------------
@@ -230,11 +239,11 @@ already-transformed features per cycle, including:
 
 .. code-block:: python
 
-    # Define the filepath to ``train_features_severson.db``
-    # osbad/database/train_features_severson.db
+    # Define the filepath to ``train_features_severson_improved.db``
+    # osbad/database/train_features_severson_improved.db
     db_features_filepath = (
         DB_DIR.joinpath(
-            "train_features_severson.db"))
+            "train_features_severson_improved.db"))
 
     # Load only the training features dataset
     df_features_per_cell = benchdb.load_features_db(
@@ -505,15 +514,18 @@ Step-14: Predict Probabilistic Anomaly Score Map
         xoutliers=df_outliers_pred["log_max_diff_dQ"],
         youtliers=df_outliers_pred["log_max_diff_dV"],
         pred_outliers_index=pred_outlier_indices,
-        threshold=param_dict["threshold"]
+        refit=True,
+        threshold=param_dict["threshold"],
+        square_grid=False,
+        grid_offset_ratio=0.1,
     )
 
     axplot.set_xlabel(
-         r"$\log(\Delta Q_{\mathrm{scaled,max,cyc}})$ [Ah]",
+         r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$",
          fontsize = 12)
 
     axplot.set_ylabel(
-         r"$\log(\Delta V_{\mathrm{scaled,max,cyc}})$ [V]",
+         r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$",
          fontsize = 12)
 
     output_fig_filename = (
@@ -702,26 +714,21 @@ Plot cycle data with labels
    :alt: Cycle data with true labels from ``2017-05-12_5_4C-70per_3C_CH17``
    :align: center
 
-Calculate bubble size ratio
+Calculate robust bubble size
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-* Calculate the bubble size ratios from the feature distributions for
-  plotting. The bubble size encodes the magnitude of both the capacity
-  and voltage differences, making it easier to identify anomalous cycles
-  visually.
+* Calculate the bubble size from the robust (median and MAD) scores of
+  both features. The bubble size encodes how unusual a cycle is in both
+  the capacity and voltage differences, making it easier to identify
+  anomalous cycles visually.
 
 .. code-block:: python
 
-    # Calculate the bubble size ratio for plotting
-    df_bubble_size_dQ = bviz.calculate_bubble_size_ratio(
-        df_variable=df_features_per_cell["max_diff_dQ"])
-
-    df_bubble_size_dV = bviz.calculate_bubble_size_ratio(
-        df_variable=df_features_per_cell["max_diff_dV"])
-
-    bubble_size = (
-        np.abs(df_bubble_size_dV)
-        * np.abs(df_bubble_size_dQ))
+    # Robust bubble size from median and flexible MAD scores
+    bubble_size_robust = bviz.calculate_robust_bubble_size(
+        df_features_per_cell["max_diff_dQ"],
+        df_features_per_cell["max_diff_dV"],
+        mad_factor=None)
 
 Plot the bubble chart with true outlier labels
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -732,7 +739,7 @@ Plot the bubble chart with true outlier labels
     axplot = bviz.plot_bubble_chart(
         xseries=df_features_per_cell["log_max_diff_dQ"],
         yseries=df_features_per_cell["log_max_diff_dV"],
-        bubble_size=bubble_size,
+        bubble_size=bubble_size_robust,
         unique_cycle_count=unique_cycle_count,
         cycle_outlier_idx_label=true_outlier_cycle_index)
 
@@ -740,11 +747,11 @@ Plot the bubble chart with true outlier labels
         f"Cell {selected_cell_label}", fontsize=13)
 
     axplot.set_xlabel(
-         r"$\log(\Delta Q_{\mathrm{scaled,max,cyc}})$ [Ah]",
+         r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$",
          fontsize = 12)
 
     axplot.set_ylabel(
-         r"$\log(\Delta V_{\mathrm{scaled,max,cyc}})$ [V]",
+         r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$",
          fontsize = 12)
 
     output_fig_filename = (

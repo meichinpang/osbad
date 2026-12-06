@@ -14,8 +14,12 @@ Prerequisites
 
   * A TeX distribution (e.g., TeX Live/MacTeX/MiKTeX), dvipng, and fonts
     like cm-super.
-  * Don't have LaTeX installed? Either install it, or set
-    ``rcParams["text.usetex"] = False``.
+  * Figure styling is handled by ``osbad.plotstyle``. By default
+    (``use_latex_for_fig: auto`` in ``plotstyle.yaml``), LaTeX is used when it is
+    installed and the code is not running on Databricks; otherwise figures
+    fall back to Matplotlib's built-in mathtext renderer, so no change is
+    needed. Set ``use_latex_for_fig`` to ``true`` or ``false`` to force a mode, or
+    call ``bstyle.apply_style(use_latex=False)`` in a notebook.
 
 Before running the example in the ``machine_learning/baseline_models``
 section, please evaluate whether the global directory path specified in
@@ -38,11 +42,9 @@ Import the libraries into your local development environment, including the
 
 * ``Path`` is used for robust, cross-platform file paths.
 * ``pprint`` pretty-prints data structures for readable diagnostics.
-* ``duckdb`` is the embedded analytical database engine storing the dataset.
-* ``optuna`` is a hyperparameter optimization framework (available for
-  later tuning workflows).
 * ``bconf``: project config utilities (e.g., where to write artifacts).
 * ``BenchDB``: a thin layer around DuckDB that provides convenience loaders.
+* ``load_unique_cell_index``: loads only the cell labels of a dataset table.
 * ``CycleScaling``: implements the statistical feature transformation
   methods for scaling cycle data.
 * ``ModelRunner``, ``hp``, ``modval``, ``bviz``: modeling,
@@ -56,60 +58,70 @@ Import the libraries into your local development environment, including the
     import pprint
 
     # Third-party libraries
-    import duckdb
     import pandas as pd
-    import matplotlib as mpl
     import matplotlib.pyplot as plt
     import numpy as np
-    import optuna
 
     # Custom osbad library for anomaly detection
     import osbad.config as bconf
     import osbad.hyperparam as hp
     import osbad.modval as modval
+    import osbad.plotstyle as bstyle
     import osbad.viz as bviz
-    from osbad.database import BenchDB
+    from osbad.database import BenchDB, load_unique_cell_index
     from osbad.scaler import CycleScaling
     from osbad.model import ModelRunner
 
-Step-2: Load Benchmarking Dataset
-------------------------------------
+    # Apply the shared figure style: LaTeX if available, otherwise mathtext
+    bstyle.apply_style()
+
+Step-2: Load Cell Labels
+---------------------------
 
 * Define the path to the DuckDB database file using the ``DB_DIR`` from
   ``bconf``.
-* Create a DuckDB connection (read-only) and load the full training dataset
-  from the ``df_train_dataset_sv`` table.
-* Retrieve the unique cell indices available in the training dataset.
+* ``ROBUST_SCALE`` switches the robust per-cell scaling of the model
+  features, ``(x - median) / (1.4826 * MAD)``, and sets the matching axis
+  labels of the anomaly score map. The baseline uses ``False``.
+* Load only the unique cell labels from the ``df_train_dataset_sv`` table
+  with ``load_unique_cell_index``. The full table needs several GB of
+  memory, so it is not loaded.
 
 .. code-block:: python
 
     # Path to database directory
     DB_DIR = bconf.DB_DIR
 
+    # Robust per-cell scaling of the model features:
+    # (x - median) / (1.4826 * MAD)
+    ROBUST_SCALE = False
+
+    if ROBUST_SCALE:
+        SCORE_MAP_XLABEL = (
+            r"Robust score of $\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
+        )
+        SCORE_MAP_YLABEL = (
+            r"Robust score of $\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
+        )
+    else:
+        SCORE_MAP_XLABEL = r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
+        SCORE_MAP_YLABEL = r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
+
     db_filepath = DB_DIR.joinpath("train_dataset_severson.db")
 
-    # Create a DuckDB connection
-    con = duckdb.connect(
-        db_filepath,
-        read_only=True)
-
-    # Load all training dataset from duckdb
-    df_duckdb = con.execute(
-        "SELECT * FROM df_train_dataset_sv").fetchdf()
-
-    # Get the cell index of training dataset
-    unique_cell_index_train = df_duckdb["cell_index"].unique()
+    # Load only the cell labels; the full table needs several GB of memory
+    unique_cell_index_train = load_unique_cell_index(
+        db_filepath, "df_train_dataset_sv"
+    )
     print(f"Unique cell index: {unique_cell_index_train}")
 
-Step-3: Filter Dataset for a Selected Cell
----------------------------------------------
+Step-3: Define the Selected Cell
+-----------------------------------
 
 * Pick a specific cell based on ``selected_cell_label``, which identifies
   the experimental data corresponding to one unique cell.
 * Create an artifacts folder for that cell, where you can save figures,
   tables, or model outputs related to this cell.
-* Filter the loaded dataset for the selected cell only and extract the
-  ground-truth outlier cycle indices.
 
 .. code-block:: python
 
@@ -121,23 +133,11 @@ Step-3: Filter Dataset for a Selected Cell
     selected_cell_artifacts_dir = bconf.artifacts_output_dir(
         selected_cell_label)
 
-    # Filter dataset for specific selected cell only
-    df_selected_cell = df_duckdb[
-        df_duckdb["cell_index"] == selected_cell_label]
+Step-4: Load Selected Cell and Drop True Labels
+---------------------------------------------------
 
-    # Anomalous cycle has label = 1
-    # Normal cycle has label = 0
-    # true outliers from benchmarking dataset
-    df_true_outlier = df_selected_cell[
-        df_selected_cell["outlier"] == 1]
-
-    # Get the cycle index of anomalous cycle
-    true_outlier_cycle_index = (
-        df_true_outlier["cycle_index"].unique())
-
-Step-4: Drop True Labels
------------------------------
-
+* Initialize ``BenchDB`` for the selected cell and load only its data from
+  the training partition.
 * Drop the true outlier labels (denoted as ``outlier``) from the dataframe
   and select only the relevant features for machine learning:
 
@@ -146,9 +146,8 @@ Step-4: Drop True Labels
   * ``discharge_capacity``: Discharge capacity of the cell.
   * ``voltage``: Discharge voltage of the cell.
 
-* Initialize ``BenchDB`` for the selected cell and load the benchmarking
-  dataset from the training partition.
-* Extract the true outlier cycle indices for later evaluation.
+* Extract the true outlier cycle indices, only to annotate the bubble plots
+  and for the later evaluation.
 
 .. code-block:: python
 
@@ -188,14 +187,13 @@ Step-5: Plot Cycle Data without Labels
 
 .. code-block:: python
 
-    # Plot cell data with true anomalies
     # If the true outlier cycle index is not known,
     # cycling data will be plotted without labels
     benchdb.plot_cycle_data(
         df_selected_cell_without_labels)
 
     output_fig_filename = (
-        "cycle_data_nolabel_"
+        "cycle_data_without_labels_"
         + selected_cell_label
         + ".png")
 
@@ -211,7 +209,7 @@ Step-5: Plot Cycle Data without Labels
     plt.show()
 
 
-.. image:: docs_figure/ml_01_severson_iforest_baseline/cycle_data_nolabel_2017-05-12_5_4C-70per_3C_CH17.png
+.. image:: docs_figure/ml_01_severson_iforest_baseline/cycle_data_without_labels_2017-05-12_5_4C-70per_3C_CH17.png
    :height: 398px
    :width: 600px
    :alt: Cycle data without labels from ``2017-05-12_5_4C-70per_3C_CH17``
@@ -491,6 +489,66 @@ Bubble plot without log transformation
 
     plt.show()
 
+The standard bubble size uses the mean and standard deviation, so one very
+extreme cycle inflates the scale and hides smaller anomalies. The robust
+bubble size uses the median and MAD instead and compresses the score with
+``log1p`` so that every labelled anomaly gets a clearly larger bubble.
+All other bubble plots use this robust bubble size.
+
+.. code-block:: python
+
+    # Robust scores for both features:
+    # MAD_FACTOR = None estimates the factor from each feature (flexible MAD);
+    # set e.g. MAD_FACTOR = 1.4826 to assume Gaussian features instead.
+    MAD_FACTOR = None
+
+    df_robust_ratio_dQ = bviz.calculate_robust_bubble_size_ratio(
+        df_variable=df_max_dQ["max_diff_dQ"],
+        mad_factor=MAD_FACTOR)
+
+    df_robust_ratio_dV = bviz.calculate_robust_bubble_size_ratio(
+        df_variable=df_max_dV["max_diff_dV"],
+        mad_factor=MAD_FACTOR)
+
+    robust_score = (
+        np.abs(df_robust_ratio_dV)
+        * np.abs(df_robust_ratio_dQ))
+
+    # The robust score spans several orders of magnitude, so compress it with
+    # log1p (keeps the ranking) and map it to a marker area in points^2.
+    # plot_bubble_chart draws marker area = bubble_size * 100.
+    MIN_MARKER_AREA = 5
+    MAX_MARKER_AREA = 800
+
+    log_score = np.log1p(robust_score)
+    marker_area = (
+        MIN_MARKER_AREA
+        + (MAX_MARKER_AREA - MIN_MARKER_AREA)
+        * log_score / max(log_score.max(), np.finfo(float).eps))
+
+    bubble_size_robust = marker_area / 100
+
+    # Plot the bubble chart with robust bubble sizes
+    axplot = bviz.plot_bubble_chart(
+        xseries=df_merge_features["max_diff_dQ"],
+        yseries=df_merge_features["max_diff_dV"],
+        bubble_size=bubble_size_robust,
+        unique_cycle_count=unique_cycle_count,
+        cycle_outlier_idx_label=true_outlier_cycle_index)
+
+    axplot.set_xlabel(
+         r"$\Delta Q_{\mathrm{scaled,max,cyc}}$ [Ah]",
+         fontsize=12)
+    axplot.set_ylabel(
+         r"$\Delta V_{\mathrm{scaled,max,cyc}}$ [V]",
+         fontsize=12)
+
+    plt.show()
+
+The same robust bubble size is also available as a one-line helper:
+``bviz.calculate_robust_bubble_size(df_max_dQ["max_diff_dQ"],
+df_max_dV["max_diff_dV"], mad_factor=None)``.
+
 Bubble plot with log transformation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -504,7 +562,7 @@ cycles, especially when the feature values span several orders of magnitude.
     axplot = bviz.plot_bubble_chart(
         xseries=df_merge_features["log_max_diff_dQ"],
         yseries=df_merge_features["log_max_diff_dV"],
-        bubble_size=bubble_size,
+        bubble_size=bubble_size_robust,
         unique_cycle_count=unique_cycle_count,
         cycle_outlier_idx_label=true_outlier_cycle_index)
 
@@ -512,10 +570,10 @@ cycles, especially when the feature values span several orders of magnitude.
         f"Cell {selected_cell_label}", fontsize=13)
 
     axplot.set_xlabel(
-         r"$\log(\Delta Q_{\mathrm{scaled,max,cyc}})$ [Ah]",
+         r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$",
          fontsize=12)
     axplot.set_ylabel(
-         r"$\log(\Delta V_{\mathrm{scaled,max,cyc}})$ [V]",
+         r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$",
          fontsize=12)
 
     output_fig_filename = (
@@ -566,7 +624,7 @@ Step-9: Baseline Isolation Forest (without hyperparameter tuning)
     )
 
     # create Xdata array
-    Xdata = runner.create_model_x_input()
+    Xdata = runner.create_model_x_input(robust_scale=ROBUST_SCALE)
 
     # Extract the model configuration for Isolation Forest
     cfg = hp.MODEL_CONFIG["iforest"]
@@ -626,17 +684,19 @@ Step-10: Predict Probabilistic Anomaly Score Map
     axplot = runner.predict_anomaly_score_map(
         selected_model=model,
         model_name="Isolation Forest",
-        xoutliers=df_outliers_pred["log_max_diff_dQ"],
-        youtliers=df_outliers_pred["log_max_diff_dV"],
+        xoutliers=runner.df_model_x.loc[
+            df_outliers_pred.index, "log_max_diff_dQ"],
+        youtliers=runner.df_model_x.loc[
+            df_outliers_pred.index, "log_max_diff_dV"],
         pred_outliers_index=pred_outlier_indices,
-        threshold=0.7)
+        refit=True,
+        threshold=0.7,
+        square_grid=False,
+        grid_offset_ratio=0.1,
+    )
 
-    axplot.set_xlabel(
-         r"$\log(\Delta Q_{\mathrm{scaled,max,cyc}})$ [Ah]",
-         fontsize=12)
-    axplot.set_ylabel(
-         r"$\log(\Delta V_{\mathrm{scaled,max,cyc}})$ [V]",
-         fontsize=12)
+    axplot.set_xlabel(SCORE_MAP_XLABEL, fontsize=12)
+    axplot.set_ylabel(SCORE_MAP_YLABEL, fontsize=12)
 
     output_fig_filename = (
         "isolation_forest_"

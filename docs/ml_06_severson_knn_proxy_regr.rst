@@ -51,9 +51,13 @@ Import the libraries into your local development environment, including the
     import osbad.config as bconf
     import osbad.hyperparam as hp
     import osbad.modval as modval
+    import osbad.plotstyle as bstyle
     import osbad.viz as bviz
     from osbad.database import BenchDB
     from osbad.model import ModelRunner
+
+    # Apply the shared figure style: LaTeX if available, otherwise mathtext
+    bstyle.apply_style()
 
 Step-2: Load Benchmarking Dataset
 ------------------------------------
@@ -104,11 +108,11 @@ Step-3: Load the Features DB
 
 .. code-block:: python
 
-    # Define the filepath to ``train_features_severson.db``
+    # Define the filepath to ``train_features_severson_improved.db``
     # DuckDB instance.
     db_features_filepath = (
         DB_DIR.joinpath(
-            "train_features_severson.db"))
+            "train_features_severson_improved.db"))
 
     # Load only the training features dataset
     df_features_per_cell = benchdb.load_features_db(
@@ -317,15 +321,18 @@ Step-7: Predict Anomaly Score Map
     xoutliers=df_outliers_pred["log_max_diff_dQ"],
     youtliers=df_outliers_pred["log_max_diff_dV"],
     pred_outliers_index=pred_outlier_indices,
-    threshold=param_dict["threshold"]
+    refit=True,
+    threshold=param_dict["threshold"],
+    square_grid=False,
+    grid_offset_ratio=0.1,
   )
 
   axplot.set_xlabel(
-      r"$\log(\Delta Q_{\mathrm{scaled,max,cyc}})$ [Ah]",
+      r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$",
       fontsize = 12)
 
   axplot.set_ylabel(
-      r"$\log(\Delta V_{\mathrm{scaled,max,cyc}})$ [V]",
+      r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$",
       fontsize = 12)
 
   output_fig_filename = (
@@ -353,9 +360,9 @@ Step-7: Predict Anomaly Score Map
 The visualization illustrates the decision boundary and anomaly probability 
 distribution in the two-dimensional feature space defined by:
 
-* *log(ΔQ_scaled,max,cyc)*: Represents the scaled change in maximum discharge 
+* *ln(ΔQ_scaled,max,cyc / Ah)*: Represents the scaled change in maximum discharge 
   capacity across cycles.
-* *log(ΔV_scaled,max,cyc)*: Represents the scaled change in maximum voltage
+* *ln(ΔV_scaled,max,cyc / V)*: Represents the scaled change in maximum voltage
   across cycles.
 
 **Color Gradient Interpretation**

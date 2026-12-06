@@ -106,7 +106,7 @@ demonstrates the end-to-end osbad workflow for the Isolation Forest model:
 4. **Plot raw cycle data**: Visualize discharge capacity vs. voltage
    curves without labels.
 5. **Load features database**: Import pre-computed features from
-   ``train_features_severson.db``.
+   ``train_features_severson_improved.db``.
 6. **Hyperparameter tuning**: Run Bayesian optimization with Optuna
    (TPE sampler, 20 trials) to find the best Isolation Forest
    hyperparameters (contamination, n_estimators, max_samples, threshold).

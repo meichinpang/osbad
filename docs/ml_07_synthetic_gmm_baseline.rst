@@ -15,8 +15,12 @@ Prerequisites
 
   * A TeX distribution (e.g., TeX Live/MacTeX/MiKTeX), dvipng, and fonts
     like cm-super.
-  * Don't have LaTeX installed? Either install it, or set
-    ``rcParams["text.usetex"] = False``.
+  * Figure styling is handled by ``osbad.plotstyle``. By default
+    (``use_latex_for_fig: auto`` in ``plotstyle.yaml``), LaTeX is used when it is
+    installed and the code is not running on Databricks; otherwise figures
+    fall back to Matplotlib's built-in mathtext renderer, so no change is
+    needed. Set ``use_latex_for_fig`` to ``true`` or ``false`` to force a mode, or
+    call ``bstyle.apply_style(use_latex=False)`` in a notebook.
 
 Before running the example in the ``machine_learning/baseline_models``
 section, please evaluate whether the global directory path specified in
@@ -68,8 +72,12 @@ Import the libraries into your local development environment, including the
     import osbad.config as bconf
     import osbad.hyperparam as hp
     import osbad.modval as modval
+    import osbad.plotstyle as bstyle
     import osbad.viz as bviz
     from osbad.model import ModelRunner
+
+    # Apply the shared figure style: LaTeX if available, otherwise mathtext
+    bstyle.apply_style()
 
 Step-2: Load the Synthetic Multivariate Dataset
 --------------------------------------------------
@@ -125,8 +133,10 @@ Step-3: Plot the Synthetic Dataset
     # Plot the multivariate dataset, highlighting the injected outliers
     is_outlier = df_multivariate["index"].isin(true_outlier_index)
 
+    # Reset any global style changes (e.g. from seaborn) before plotting
+    bstyle.apply_style()
+
     fig, ax = plt.subplots(figsize=(8, 6))
-    mpl.rcParams.update(mpl.rcParamsDefault)
 
     ax.scatter(
         df_multivariate.loc[~is_outlier, "feature_1"],
@@ -259,8 +269,11 @@ Step-5: Predict Probabilistic Anomaly Score Map
         xoutliers=df_outliers_pred["feature_1"],
         youtliers=df_outliers_pred["feature_2"],
         pred_outliers_index=pred_outlier_indices,
+        refit=True,
         threshold=0.7,
-        annotation_label="Predicted anomalies"
+        annotation_label="Predicted anomalies",
+        square_grid=False,
+        grid_offset_ratio=0.1,
     )
 
     axplot.set_xlabel(

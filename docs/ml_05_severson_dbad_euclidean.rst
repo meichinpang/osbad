@@ -45,8 +45,12 @@ Import the libraries into your local development environment, including the
     # Custom osbad library for anomaly detection
     import osbad.config as bconf
     import osbad.modval as modval
+    import osbad.plotstyle as bstyle
     from osbad.database import BenchDB
     from osbad.model import ModelRunner
+
+    # Apply the shared figure style: LaTeX if available, otherwise mathtext
+    bstyle.apply_style()
 
     # importing distance based anomaly detection utilities
     from osbad import dbad
@@ -99,11 +103,11 @@ Step-3: Load the Features DB
 
 .. code-block:: python
 
-    # Define the filepath to ``train_features_severson.db``
+    # Define the filepath to ``train_features_severson_improved.db``
     # DuckDB instance.
     db_features_filepath = (
         DB_DIR.joinpath(
-            "train_features_severson.db"))
+            "train_features_severson_improved.db"))
 
     # Load only the training features dataset
     df_features_per_cell = benchdb.load_features_db(

@@ -14,8 +14,12 @@ Prerequisites
 
   * A TeX distribution (e.g., TeX Live/MacTeX/MiKTeX), dvipng, and fonts
     like cm-super.
-  * Don't have LaTeX installed? Either install it, or set
-    ``rcParams["text.usetex"] = False``.
+  * Figure styling is handled by ``osbad.plotstyle``. By default
+    (``use_latex_for_fig: auto`` in ``plotstyle.yaml``), LaTeX is used when it is
+    installed and the code is not running on Databricks; otherwise figures
+    fall back to Matplotlib's built-in mathtext renderer, so no change is
+    needed. Set ``use_latex_for_fig`` to ``true`` or ``false`` to force a mode, or
+    call ``bstyle.apply_style(use_latex=False)`` in a notebook.
 
 Before running the example in the ``machine_learning/baseline_models``
 section, please evaluate whether the global directory path specified in
@@ -38,11 +42,11 @@ Import the libraries into your local development environment, including the
 
 * ``Path`` is used for robust, cross-platform file paths.
 * ``pprint`` pretty-prints data structures for readable diagnostics.
-* ``duckdb`` is the embedded analytical database engine storing the dataset.
 * ``EmpiricalCovariance`` from sklearn is used to calculate Mahalanobis
   distance for feature engineering.
 * ``bconf``: project config utilities (e.g., where to write artifacts).
 * ``BenchDB``: a thin layer around DuckDB that provides convenience loaders.
+* ``load_unique_cell_index``: loads only the cell labels of a table.
 * ``ModelRunner``, ``hp``, ``modval``, ``bviz``: modeling,
   hyperparameters, model validation, and visualization helpers for the
   benchmarking study.
@@ -54,32 +58,30 @@ Import the libraries into your local development environment, including the
     import pprint
 
     # Third-party libraries
-    import duckdb
     import pandas as pd
-    import matplotlib as mpl
     import matplotlib.pyplot as plt
-    from matplotlib import rcParams
     from sklearn.covariance import EmpiricalCovariance
 
     # Custom osbad library for anomaly detection
     import osbad.config as bconf
     import osbad.hyperparam as hp
     import osbad.modval as modval
-    import osbad.stats as bstats
+    import osbad.plotstyle as bstyle
     import osbad.viz as bviz
-    from osbad.database import BenchDB
-    from osbad.scaler import CycleScaling
+    from osbad.database import BenchDB, load_unique_cell_index
     from osbad.model import ModelRunner
+
+    # Apply the shared figure style: LaTeX if available, otherwise mathtext
+    bstyle.apply_style()
 
 Step-2: Load Tohoku Benchmarking Dataset
 -------------------------------------------
 
 * Define the path to the DuckDB database file using the ``DB_DIR`` from
   ``bconf``.
-* Create a DuckDB connection (read-only) and load the full Tohoku dataset
-  from the ``df_tohoku_dataset`` table.
-* Drop the additional index column automatically created by DuckDB.
-* Retrieve the unique cell indices available in the dataset.
+* Load only the unique cell labels from the ``df_tohoku_dataset`` table with
+  ``load_unique_cell_index``; the cycling data is loaded per cell in the
+  next step.
 
 .. code-block:: python
 
@@ -88,33 +90,26 @@ Step-2: Load Tohoku Benchmarking Dataset
 
     db_filepath = DB_DIR.joinpath("tohoku_benchmark_dataset.db")
 
-    # Create a DuckDB connection
-    con = duckdb.connect(
+    # Table with the cycling data of all Tohoku cells
+    TOHOKU_TABLE_NAME = "df_tohoku_dataset"
+
+    # Load only the cell labels; the cycling data is loaded per cell
+    unique_cell_index_train = load_unique_cell_index(
         db_filepath,
-        read_only=True)
+        TOHOKU_TABLE_NAME)
+    print(f"Unique cell index: {unique_cell_index_train}")
 
-    # Load all training dataset from duckdb
-    df_duckdb = con.sql(
-        "SELECT * FROM df_tohoku_dataset").df()
-
-    # Drop the additional index column
-    df_duckdb = df_duckdb.drop(
-        columns="__index_level_0__",
-        errors="ignore")
-
-    # Get the cell index of all dataset
-    unique_cell_index = df_duckdb["cell_index"].unique()
-    print(f"Unique cell index: {unique_cell_index}")
-
-Step-3: Filter Dataset for a Selected Cell
----------------------------------------------
+Step-3: Load Dataset for a Selected Cell
+-------------------------------------------
 
 * Pick a specific cell based on ``selected_cell_label``, which identifies
-  the experimental data corresponding to one unique cell.
+  the experimental data corresponding to one unique cell, and check that it
+  exists in the database.
 * Create an artifacts folder for that cell, where you can save figures,
   tables, or model outputs related to this cell.
-* Filter the loaded dataset for the selected cell only.
-* Initialize ``BenchDB`` for the selected cell.
+* Initialize ``BenchDB`` for the selected cell and load only its cycling
+  data.
+* Drop the additional index column automatically created by DuckDB.
 
 .. code-block:: python
 
@@ -122,19 +117,24 @@ Step-3: Filter Dataset for a Selected Cell
     selected_cell_label = "cell_num_1"
     cell_num = selected_cell_label[-1]
 
+    # Check that the selected cell exists in the database
+    assert selected_cell_label in unique_cell_index_train, (
+        f"Cell not found in database: {selected_cell_label}")
+
     # Create a subfolder to store fig output
     # corresponding to each cell-index
     selected_cell_artifacts_dir = bconf.artifacts_output_dir(
         selected_cell_label)
 
-    # Filter dataset for specific selected cell only
-    df_selected_cell = df_duckdb[
-        df_duckdb["cell_index"] == selected_cell_label]
-
     # Import the BenchDB class
     benchdb = BenchDB(
         db_filepath,
         selected_cell_label)
+
+    # Load only the cycling data of the selected cell
+    df_selected_cell = benchdb.load_benchmark_dataset(
+        table_name=TOHOKU_TABLE_NAME
+    ).drop(columns="__index_level_0__", errors="ignore")
 
 Step-4: Drop True Labels
 -----------------------------
@@ -338,11 +338,9 @@ Step-8: Predict Probabilistic Anomaly Score Map
   algorithm flags each cycle.
 * ``runner.predict_anomaly_score_map`` generates a 2D contour map of
   anomaly scores (outlier probability).
-* For the purpose of comparing different models using the same dataset, the
-  ``grid_offset_size`` is set to 1. However, the contour map may not be
-  partially shown for some models. In this case, the ``grid_offset_size``
-  can be increased to a larger number to display the anomaly score map
-  across wider grids.
+* The grid extends 10% of each feature's range beyond the data
+  (``grid_offset_ratio=0.1``), so the anomaly score map is shown
+  in full for every model.
 
 Predict anomalous cycles
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -355,12 +353,10 @@ Predict anomalous cycles
 
     df_outliers_pred["outlier_prob"] = pred_outlier_score
 
-Anomaly score map (grid offset = 1)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Anomaly score map
+^^^^^^^^^^^^^^^^^
 
 .. code-block:: python
-
-    grid_offset_size = 1
 
     axplot = runner.predict_anomaly_score_map(
         selected_model=model,
@@ -368,9 +364,10 @@ Anomaly score map (grid offset = 1)
         xoutliers=df_outliers_pred["max_discharge_capacity"],
         youtliers=df_outliers_pred["norm_mahal_dist"],
         pred_outliers_index=pred_outlier_indices,
+        refit=True,
         threshold=0.7,
         square_grid=False,
-        grid_offset=grid_offset_size
+        grid_offset_ratio=0.1,
     )
 
     axplot.set_xlabel(
@@ -381,7 +378,7 @@ Anomaly score map (grid offset = 1)
         fontsize=12)
 
     output_fig_filename = (
-        f"autoencoder_grid_offset_size_{grid_offset_size}_"
+        "autoencoder_"
         + selected_cell_label
         + ".png")
 
@@ -396,57 +393,10 @@ Anomaly score map (grid offset = 1)
 
     plt.show()
 
-.. image:: docs_figure/ml_03_tohoku_autoencoder_baseline/autoencoder_grid_offset_size_1_cell_num_1.png
+.. image:: docs_figure/ml_03_tohoku_autoencoder_baseline/autoencoder_cell_num_1.png
    :height: 418px
    :width: 600px
-   :alt: Anomaly score map for ``cell_num_1`` with grid offset size 1
-   :align: center
-
-Anomaly score map (grid offset = 50)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-.. code-block:: python
-
-    grid_offset_size = 50
-
-    axplot = runner.predict_anomaly_score_map(
-        selected_model=model,
-        model_name="Autoencoder",
-        xoutliers=df_outliers_pred["max_discharge_capacity"],
-        youtliers=df_outliers_pred["norm_mahal_dist"],
-        pred_outliers_index=pred_outlier_indices,
-        threshold=0.7,
-        square_grid=False,
-        grid_offset=grid_offset_size
-    )
-
-    axplot.set_xlabel(
-        r"Maximum discharge capacity per cycle",
-        fontsize=12)
-    axplot.set_ylabel(
-        r"Normalized Mahalanobis distance",
-        fontsize=12)
-
-    output_fig_filename = (
-        f"autoencoder_grid_offset_size_{grid_offset_size}_"
-        + selected_cell_label
-        + ".png")
-
-    fig_output_path = (
-        selected_cell_artifacts_dir
-        .joinpath(output_fig_filename))
-
-    plt.savefig(
-        fig_output_path,
-        dpi=600,
-        bbox_inches="tight")
-
-    plt.show()
-
-.. image:: docs_figure/ml_03_tohoku_autoencoder_baseline/autoencoder_grid_offset_size_50_cell_num_1.png
-   :height: 418px
-   :width: 600px
-   :alt: Anomaly score map for ``cell_num_1`` with grid offset size 50
+   :alt: Anomaly score map for ``cell_num_1``
    :align: center
 
 The anomaly score map visualizes the Autoencoder model's decision boundary
@@ -612,6 +562,35 @@ Step-10: Export Evaluation Metrics
 Step-11: Visualize Predicted Anomalies
 -----------------------------------------
 
+* Plot the discharge curves of all cycles with the predicted anomalous
+  cycles highlighted.
+
+.. code-block:: python
+
+    axplot = benchdb.plot_cycle_data(
+        df_selected_cell_without_labels, pred_outlier_indices
+    )
+
+    axplot.set_title(
+        f"Cell-{cell_num}: Predicted Anomalies with Autoencoder", fontsize=16
+    )
+
+    output_fig_filename = (
+        "autoencoder_pred_cycles_with_outliers_" + selected_cell_label + ".png"
+    )
+
+    fig_output_path = selected_cell_artifacts_dir.joinpath(output_fig_filename)
+
+    plt.savefig(fig_output_path, dpi=600, bbox_inches="tight")
+
+    plt.show()
+
+.. image:: docs_figure/ml_03_tohoku_autoencoder_baseline/autoencoder_pred_cycles_with_outliers_cell_num_1.png
+   :height: 396px
+   :width: 600px
+   :alt: Discharge curves with predicted anomalous cycles highlighted for ``cell_num_1``
+   :align: center
+
 * Plot the capacity fade curve with predicted anomalies highlighted.
 * Annotate the anomalous cycle indices on the plot.
 * This visualization helps interpret where the model detected sudden capacity
@@ -620,70 +599,58 @@ Step-11: Visualize Predicted Anomalies
 .. code-block:: python
 
     pred_cap_outlier = max_cap_per_cycle[
-        max_cap_per_cycle
-            .index.isin(pred_outlier_indices)]
-
-    # Reset the sns settings
-    mpl.rcParams.update(mpl.rcParamsDefault)
+        max_cap_per_cycle.index.isin(pred_outlier_indices)
+    ]
 
     axplot = bviz.plot_cycle_data(
         xseries=unique_cycle_index,
         yseries=max_cap_per_cycle,
         cycle_index_series=unique_cycle_index,
         xoutlier=pred_cap_outlier.index,
-        youtlier=pred_cap_outlier)
+        youtlier=pred_cap_outlier,
+    )
 
-    axplot.set_xlabel(
-        r"Cycle index",
-        fontsize=14)
-    axplot.set_ylabel(
-        r"Maximum discharge capacity [mAh/g]",
-        fontsize=14)
+    axplot.set_xlabel(r"Cycle index", fontsize=14)
+    axplot.set_ylabel(r"Maximum discharge capacity [mAh/g]", fontsize=14)
+
+    axplot.set_title(
+        f"Cell-{cell_num}: Predicted Anomalies with Autoencoder", fontsize=16
+    )
 
     # Create textbox to annotate anomalous cycle
-    textstr = '\n'.join((
-        r"Predicted cycle index with anomalies:",
-        f"{pred_outlier_indices}"))
+    textstr = "\n".join(
+        (r"Cycle index with anomalies:", f"{list(pred_cap_outlier.index)}")
+    )
 
     # properties for bbox
-    props = dict(
-        boxstyle='round',
-        facecolor='wheat',
-        alpha=0.5)
+    props = dict(boxstyle="round", facecolor="wheat", alpha=0.5)
 
     # first 0.95 corresponds to the left right alignment starting
     # from left, second 0.95 corresponds to up down alignment
     # starting from bottom
     axplot.text(
-        0.95, 0.95,
+        0.95,
+        0.95,
         textstr,
         transform=axplot.transAxes,
         fontsize=12,
         # ha means right alignment of the text
-        ha="right", va='top',
-        bbox=props)
-
-    axplot.set_title(
-        f"Cell-{cell_num}: Predicted Anomalies with Autoencoder",
-        fontsize=16)
+        ha="right",
+        va="top",
+        bbox=props,
+    )
 
     output_fig_filename = (
-        "autoencoder_cycling_data_with_pred_outliers_"
-        + selected_cell_label
-        + ".png")
+        "autoencoder_pred_cap_fade_with_outliers_" + selected_cell_label + ".png"
+    )
 
-    fig_output_path = (
-        selected_cell_artifacts_dir
-        .joinpath(output_fig_filename))
+    fig_output_path = selected_cell_artifacts_dir.joinpath(output_fig_filename)
 
-    plt.savefig(
-        fig_output_path,
-        dpi=600,
-        bbox_inches="tight")
+    plt.savefig(fig_output_path, dpi=600, bbox_inches="tight")
 
     plt.show()
 
-.. image:: docs_figure/ml_03_tohoku_autoencoder_baseline/autoencoder_cycling_data_with_pred_outliers_cell_num_1.png
+.. image:: docs_figure/ml_03_tohoku_autoencoder_baseline/autoencoder_pred_cap_fade_with_outliers_cell_num_1.png
    :height: 396px
    :width: 600px
    :alt: Capacity fade curve with predicted anomalies highlighted for ``cell_num_1``
