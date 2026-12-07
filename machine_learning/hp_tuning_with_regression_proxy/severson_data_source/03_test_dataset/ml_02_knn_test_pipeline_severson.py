@@ -158,7 +158,7 @@ for idx, selected_cell_label in enumerate(unique_cell_index_test):
 
     # -------------------------------------------------------------------
     # Run the prediction with loaded model
-    cfg = hp.MODEL_CONFIG["gmm"]
+    cfg = hp.MODEL_CONFIG["knn"]
 
     selected_feature_cols = ("log_max_diff_dQ", "log_max_diff_dV")
 
