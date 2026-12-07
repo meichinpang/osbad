@@ -10,7 +10,6 @@ import matplotlib
 # Figures are only saved; Tk crashes when worker threads collect its figures
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import numpy as np
 
 # Custom osbad library for anomaly detection
 import osbad.config as bconf
@@ -74,13 +73,19 @@ TRAINED_MODEL_FILEPATH = current_path.parent.parent.joinpath(
 
 trained_model = load(TRAINED_MODEL_FILEPATH)
 
-# Mean of the per-cell thresholds from the validation dataset
-hyperparam_filepath = current_path.parent.parent.joinpath(
-    "02_validation_dataset", "hp_05_pca_hyperparam_proxy_severson.csv"
+# Threshold calibrated for the exported model over the validation cells
+# (ml_05_pca_calibrate_threshold.py). The mean of the per-cell
+# thresholds is not used: each was tuned for a different model.
+calibrated_thresholds_filepath = current_path.parent.parent.joinpath(
+    "02_validation_dataset", "calibrated_thresholds_severson.csv"
 )
-df_hyperparam_from_csv = pd.read_csv(hyperparam_filepath)
-avg_threshold = np.mean(df_hyperparam_from_csv["threshold"])
-print(f"Average threshold: {avg_threshold}")
+df_calibrated_thresholds = pd.read_csv(calibrated_thresholds_filepath)
+calibrated_threshold = float(
+    df_calibrated_thresholds.loc[
+        df_calibrated_thresholds["ml_model"] == "pca", "threshold"
+    ].iloc[0]
+)
+print(f"Calibrated threshold: {calibrated_threshold}")
 print("Trained model configuration:")
 print(trained_model)
 print("-" * 70)
@@ -169,7 +174,9 @@ for idx, selected_cell_label in enumerate(unique_cell_index_test):
 
     pred_outlier_indices, pred_outlier_score = (
         runner.pred_outlier_indices_from_proba(
-            proba=proba, threshold=avg_threshold, outlier_col=cfg.proba_col
+            proba=proba,
+            threshold=calibrated_threshold,
+            outlier_col=cfg.proba_col,
         )
     )
 
@@ -194,7 +201,7 @@ for idx, selected_cell_label in enumerate(unique_cell_index_test):
         ],
         pred_outliers_index=pred_outlier_indices,
         refit=False,
-        threshold=avg_threshold,
+        threshold=calibrated_threshold,
         square_grid=False,
         grid_offset_ratio=0.1,
     )
