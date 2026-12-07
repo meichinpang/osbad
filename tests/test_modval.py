@@ -322,6 +322,16 @@ class TestCalibrateThreshold:
             for p, y in zip(proba_list, y_true_list)])
         assert mean_mcc == pytest.approx(expected)
 
+    def test_cell_without_outliers_contributes_zero_mcc(self):
+        # MCC is undefined for cell 2 (no labelled outlier), so it counts
+        # as 0 instead of turning the mean into NaN. Boolean labels, as
+        # used for pseudo-labels, are accepted.
+        threshold, mean_mcc = modval.calibrate_threshold(
+            [np.array([0.1, 0.2, 0.8]), np.array([0.1, 0.2, 0.3])],
+            [np.array([False, False, True]), np.zeros(3, dtype=bool)])
+        assert 0.2 < threshold <= 0.8
+        assert mean_mcc == pytest.approx(0.5)
+
     def test_mismatched_inputs_raise_valueerror(self):
         with pytest.raises(ValueError):
             modval.calibrate_threshold([np.array([0.1])], [])
