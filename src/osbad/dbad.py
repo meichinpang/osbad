@@ -67,7 +67,7 @@ def calculate_distance(
         inv_cov_matrix: np.ndarray=None,
         max_distance: float=None,
         norm: bool=True,
-        ) -> np.ndarray:
+        ) -> Union[np.ndarray, Tuple[np.ndarray, float]]:
 
     """
     Calculates the distance between each point in a feature set and a given
@@ -96,22 +96,30 @@ def calculate_distance(
 
         max_distance (float, optional): If provided, distances are normalized
             by dividing by the value of ``max_distance``. Else, the maximum
-            value of calculated distance is used.
+            value of calculated distance is used. Ignored for normalization
+            if ``norm`` is False.
 
         norm (bool): If True, distance is normalized.
 
     Returns:
-        Union[np.ndarray, Tuple[np.ndarray, float], list]: The computed
-        distances. The exact return value depends on ``norm`` and
-        ``max_distance``:
+        Union[np.ndarray, Tuple[np.ndarray, float]]: The computed distances
+        as a 1D ``np.ndarray``, normalized if ``norm`` is True. The return
+        shape depends only on ``max_distance``, so toggling ``norm`` does
+        not change how the result is unpacked:
 
-        - If ``norm`` is True and ``max_distance`` is provided, returns a
-          1D ``np.ndarray`` of distances normalized by ``max_distance``.
-        - If ``norm`` is True and ``max_distance`` is None, returns a tuple
-          ``(distance, max_distance)``, where ``distance`` is the 1D
-          ``np.ndarray`` normalized by the maximum distance and
-          ``max_distance`` is that maximum value.
-        - If ``norm`` is False, returns a list of unnormalized distances.
+        - If ``max_distance`` is None, returns a tuple
+          ``(distance, max_distance)``, where ``max_distance`` is the
+          maximum unnormalized distance of ``features``.
+        - If ``max_distance`` is provided, returns only ``distance``.
+
+    Example::
+
+        # The same unpacking works for norm=True and norm=False
+        dist, max_dist = dbad.calculate_distance(
+            "euclidean", features, centroid, norm=False)
+        grid_dist = dbad.calculate_distance(
+            "euclidean", meshgrid, centroid, max_distance=max_dist,
+            norm=False)
     """
     metric = distance_metrics[metric_name]
     if metric_name == "minkowski":
@@ -125,16 +133,17 @@ def calculate_distance(
         distance = [metric(point, centroid)
                     for point in features]
 
+    distance = np.asarray(distance, dtype=float)
+    return_max = max_distance is None
+    if return_max:
+        max_distance = float(distance.max())
+
     if norm:
-        if max_distance:
-            distance = np.array(distance)/max_distance
-            return distance
-        else:
-            max_distance = max(distance)
-            distance = np.array(distance)/max_distance
-            return distance, max_distance
-    else:
-        return distance
+        distance = distance/max_distance
+
+    if return_max:
+        return distance, max_distance
+    return distance
 
 
 def predict_outliers(distance: np.ndarray,
@@ -389,7 +398,10 @@ def plot_distance_score_map(
             )
     """
 
-    zz_grid_dist = meshgrid_distance.reshape(xx.shape)
+    zz_grid_dist = np.asarray(meshgrid_distance).reshape(xx.shape)
+
+    # Normalized distances span [0, 1]; raw distances use their own range
+    cbar_vmax = 1.0 if norm else float(np.max(zz_grid_dist))
 
     selected_colormap = cm.RdBu_r
 
@@ -405,7 +417,7 @@ def plot_distance_score_map(
         cmap=selected_colormap,
         levels=30,
         vmin=0,
-        vmax=1
+        vmax=cbar_vmax
         )
 
     ax.contour(
@@ -421,7 +433,7 @@ def plot_distance_score_map(
     # Set the limits for the colorbar
     cbar_limit = plt.cm.ScalarMappable(cmap=selected_colormap)
     cbar_limit.set_array(zz_grid_dist)
-    cbar_limit.set_clim(0., 1)
+    cbar_limit.set_clim(0., cbar_vmax)
 
     cbar = plt.colorbar(cbar_limit, ax = ax, shrink=0.9)
     if norm:
