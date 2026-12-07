@@ -498,18 +498,17 @@ def plot_distance_score_map(
             "Predicted anomalous cycles:\n",
             f"{str(pred_outlier_indices)}"))
 
-        # first text value corresponds to the left right
-        # alignment starting from left
-        # second second value corresponds to up down
-        # alignment starting from bottom
+        # Place the textbox in the lower right corner, because outliers
+        # with large dQ and dV are in the upper right corner.
+        # Position in axes coordinates: (0, 0) = lower left,
+        # (1, 1) = upper right
         ax.text(
-            0.75, 0.95,
+            0.97, 0.05,
             textstr,
             transform=ax.transAxes,
-            fontsize=12,
+            fontsize=10,
             fontweight="bold",
-            # ha means right alignment of the text
-            ha="center", va='top',
+            ha="right", va="bottom",
             bbox=props)
 
     ax.set_xlabel(
