@@ -35,7 +35,7 @@ This example illustrates how **osbad** generalizes beyond the Severson and
 Tohoku battery datasets. The synthetic multivariate dataset is deliberately
 decoupled from any specific battery chemistry or application. Because the
 Gaussian Mixture Model (GMM) operates on generic feature vectors, the same
-workflow can be applied to entirely new chemistries, materials, and
+workflow can be applied to entirely new domains, materials, and
 applications without modification.
 
 The following example of running a baseline GMM model (without hyperparameter
@@ -52,28 +52,27 @@ Import the libraries into your local development environment, including the
 * ``pprint`` pretty-prints data structures for readable diagnostics.
 * ``pandas`` and ``numpy`` handle the tabular dataset and array operations.
 * ``bconf``: project config utilities (e.g., where to write artifacts).
-* ``ModelRunner``, ``hp``, ``modval``, ``bviz``: modeling,
-  hyperparameters, model validation, and visualization helpers for the
+* ``ModelRunner``, ``hp``, ``modval``, ``bstyle``: modeling,
+  hyperparameters, model validation, and figure style helpers for the
   benchmarking study.
 
 .. code-block:: python
 
-    # Standard library
-    from pathlib import Path
     import pprint
 
+    # Standard library
+    from pathlib import Path
+
     # Third-party libraries
-    import pandas as pd
-    import matplotlib as mpl
     import matplotlib.pyplot as plt
     import numpy as np
+    import pandas as pd
 
     # Custom osbad library for anomaly detection
     import osbad.config as bconf
     import osbad.hyperparam as hp
     import osbad.modval as modval
     import osbad.plotstyle as bstyle
-    import osbad.viz as bviz
     from osbad.model import ModelRunner
 
     # Apply the shared figure style: LaTeX if available, otherwise mathtext
@@ -81,6 +80,17 @@ Import the libraries into your local development environment, including the
 
 Step-2: Load the Synthetic Multivariate Dataset
 --------------------------------------------------
+
+* Define a label for the synthetic dataset. It is used to organize the
+  figure output and to tag the evaluation metrics.
+
+.. code-block:: python
+
+    # Label used to organize the figure output for this synthetic dataset
+    dataset_label = "synthetic_multivariate"
+
+    # Create a subfolder to store fig output
+    dataset_artifacts_dir = bconf.artifacts_output_dir(dataset_label)
 
 * Read the pre-generated 2D dataset from ``multivariate_dataset.csv``. It
   contains 207 samples with an ``index``, ``feature_1``, and ``feature_2``
@@ -96,24 +106,26 @@ Step-2: Load the Synthetic Multivariate Dataset
     df_multivariate = pd.read_csv("multivariate_dataset.csv")
 
     # The known outlier coordinates injected when the dataset was created
-    injected_outliers = np.array([
-        [10, 12],
-        [90, 88],
-        [5, 95],
-        [95, 8],
-        [15, 90],
-        [88, 15],
-        [100, 100],
-    ])
+    injected_outliers = np.array(
+        [
+            [10, 12],
+            [90, 88],
+            [5, 95],
+            [95, 8],
+            [15, 90],
+            [88, 15],
+            [100, 100],
+        ]
+    )
 
     # Recover the ground-truth outlier index by matching injected coordinates
     features = df_multivariate[["feature_1", "feature_2"]].to_numpy()
     is_outlier_mask = np.any(
         np.all(features[:, None, :] == injected_outliers[None, :, :], axis=2),
-        axis=1)
+        axis=1,
+    )
 
-    true_outlier_index = df_multivariate.loc[
-        is_outlier_mask, "index"].to_numpy()
+    true_outlier_index = df_multivariate.loc[is_outlier_mask, "index"].to_numpy()
 
     print(f"Number of samples: {df_multivariate.shape[0]}")
     print(f"Number of injected outliers: {true_outlier_index.size}")
@@ -143,14 +155,16 @@ Step-3: Plot the Synthetic Dataset
         df_multivariate.loc[~is_outlier, "feature_2"],
         color="tomato",
         label="Inliers",
-        alpha=0.7)
+        alpha=0.7,
+    )
     ax.scatter(
         df_multivariate.loc[is_outlier, "feature_1"],
         df_multivariate.loc[is_outlier, "feature_2"],
         color="crimson",
         label="Outliers",
         marker="X",
-        s=80)
+        s=80,
+    )
 
     ax.grid(True, linestyle="--", alpha=0.5)
     ax.set_xlabel("Feature 1")
@@ -158,6 +172,13 @@ Step-3: Plot the Synthetic Dataset
     ax.set_title("Simulated Multivariate Dataset with Outliers")
     ax.legend()
     plt.tight_layout()
+
+    output_fig_filename = "synthetic_data_with_labels_" + dataset_label + ".png"
+
+    fig_output_path = dataset_artifacts_dir.joinpath(output_fig_filename)
+
+    plt.savefig(fig_output_path, dpi=600, bbox_inches="tight")
+
     plt.show()
 
 .. image:: docs_figure/synthetic_multivariate_dataset.png
@@ -175,8 +196,8 @@ low-density regions receive higher anomaly scores. Here the two synthetic
 features are used directly as model inputs through the OSBAD ``ModelRunner``.
 
 * Create a ``ModelRunner`` instance with the selected features
-  (``feature_1``, ``feature_2``) and a label used to organize the figure
-  output.
+  (``feature_1``, ``feature_2``) and the ``dataset_label`` defined in
+  Step-2.
 * Build the training input matrix ``Xdata``
   (shape: n_samples × n_features).
 * Instantiate the baseline GMM model using
@@ -186,23 +207,14 @@ features are used directly as model inputs through the OSBAD ``ModelRunner``.
 
 .. code-block:: python
 
-    # Label used to organize the figure output for this synthetic dataset
-    selected_cell_label = "synthetic_multivariate"
-
-    # Create a subfolder to store fig output
-    selected_cell_artifacts_dir = bconf.artifacts_output_dir(
-        selected_cell_label)
-
     # Use both synthetic features as model inputs
-    selected_feature_cols = (
-        "feature_1",
-        "feature_2")
+    selected_feature_cols = ("feature_1", "feature_2")
 
     # Instantiate ModelRunner with selected features and label
     runner = ModelRunner(
-        cell_label=selected_cell_label,
+        cell_label=dataset_label,
         df_input_features=df_multivariate,
-        selected_feature_cols=selected_feature_cols
+        selected_feature_cols=selected_feature_cols,
     )
 
     # create Xdata array
@@ -220,16 +232,15 @@ features are used directly as model inputs through the OSBAD ``ModelRunner``.
 
     # Get predicted outlier index and score from
     # the probabilistic outlier score
-    (pred_outlier_indices,
-     pred_outlier_score) = runner.pred_outlier_indices_from_proba(
-        proba=proba,
-        threshold=0.7,
-        outlier_col=cfg.proba_col
+    pred_outlier_indices, pred_outlier_score = (
+        runner.pred_outlier_indices_from_proba(
+            proba=proba, threshold=0.7, outlier_col=cfg.proba_col
+        )
     )
 
     print("Predicted outlier index:")
     print(pred_outlier_indices)
-    print("-"*70)
+    print("-" * 70)
     print("Predicted corresponding outlier score:")
     print(pred_outlier_score)
 
@@ -257,17 +268,17 @@ Step-5: Predict Probabilistic Anomaly Score Map
 
     # Filter the samples based on predicted outlier indices
     df_outliers_pred = df_multivariate[
-        df_multivariate["index"]
-        .isin(pred_outlier_indices)].copy()
+        df_multivariate["index"].isin(pred_outlier_indices)
+    ].copy()
 
     df_outliers_pred["outlier_prob"] = pred_outlier_score
 
     # Plot the anomaly score map
     axplot = runner.predict_anomaly_score_map(
         selected_model=model,
-        model_name="GMM",
-        xoutliers=df_outliers_pred["feature_1"],
-        youtliers=df_outliers_pred["feature_2"],
+        model_name="Gaussian Mixture Models (GMM)",
+        xoutliers=runner.df_model_x.loc[df_outliers_pred.index, "feature_1"],
+        youtliers=runner.df_model_x.loc[df_outliers_pred.index, "feature_2"],
         pred_outliers_index=pred_outlier_indices,
         refit=True,
         threshold=0.7,
@@ -276,26 +287,15 @@ Step-5: Predict Probabilistic Anomaly Score Map
         grid_offset_ratio=0.1,
     )
 
-    axplot.set_xlabel(
-        r"Feature 1",
-        fontsize=12)
-    axplot.set_ylabel(
-        r"Feature 2",
-        fontsize=12)
+    axplot.set_xlabel(r"Feature 1", fontsize=12)
 
-    output_fig_filename = (
-        "anomaly_score_map_gmm_"
-        + selected_cell_label
-        + ".png")
+    axplot.set_ylabel(r"Feature 2", fontsize=12)
 
-    fig_output_path = (
-        selected_cell_artifacts_dir
-        .joinpath(output_fig_filename))
+    output_fig_filename = "anomaly_score_map_gmm_" + dataset_label + ".png"
 
-    plt.savefig(
-        fig_output_path,
-        dpi=600,
-        bbox_inches="tight")
+    fig_output_path = dataset_artifacts_dir.joinpath(output_fig_filename)
+
+    plt.savefig(fig_output_path, dpi=600, bbox_inches="tight")
 
     plt.show()
 
@@ -339,21 +339,11 @@ Histogram of the anomaly score
 
     fig, ax = plt.subplots(figsize=(10, 6))
 
-    ax.hist(
-        outlier_score,
-        color="skyblue",
-        edgecolor="black",
-        bins=25)
+    ax.hist(outlier_score, color="skyblue", edgecolor="black", bins=25)
 
-    ax.set_xlabel(
-        "Predicted anomaly score",
-        fontsize=12)
+    ax.set_xlabel("Predicted anomaly score", fontsize=12)
 
-    ax.grid(
-        color="grey",
-        linestyle="-",
-        linewidth=0.25,
-        alpha=0.7)
+    ax.grid(color="grey", linestyle="-", linewidth=0.25, alpha=0.7)
 
     plt.show()
 
@@ -367,8 +357,11 @@ To access the threshold computed by the baseline model:
 Step-6: Model Performance Evaluation
 -----------------------------------------
 
-* The predicted outliers are compared against the injected ground-truth
-  outliers. Both label vectors are aligned on the sample ``index``.
+* ``modval.evaluate_pred_outliers`` is tailored to the cycle-based battery
+  datasets, so it is not used here. Instead, the per-sample evaluation
+  dataframe is assembled directly, keyed by the sample ``index`` and holding
+  the ``true_outlier`` and ``pred_outlier`` columns expected by
+  ``modval.eval_model_performance``.
 
   * ``true_outlier_index`` holds the ground-truth injected outlier indices.
   * ``pred_outlier_indices`` is the list of sample indices flagged by the
@@ -376,9 +369,19 @@ Step-6: Model Performance Evaluation
 
 .. code-block:: python
 
-    # Compare predicted outliers with the true injected outliers
-    y_true = df_multivariate["index"].isin(true_outlier_index)
-    y_pred = df_multivariate["index"].isin(pred_outlier_indices)
+    # Compare predicted outliers against the true injected outliers
+    df_eval_outlier = pd.DataFrame(
+        {
+            "index": df_multivariate["index"],
+            "true_outlier": df_multivariate["index"]
+            .isin(true_outlier_index)
+            .astype(int),
+            "pred_outlier": df_multivariate["index"]
+            .isin(pred_outlier_indices)
+            .astype(int),
+        }
+    )
+    df_eval_outlier
 
 Confusion matrix
 ^^^^^^^^^^^^^^^^^^
@@ -392,32 +395,22 @@ Confusion matrix
 
 .. code-block:: python
 
-    # Generate custom confusion matrix
     axplot = modval.generate_confusion_matrix(
-        y_true=np.array(y_true),
-        y_pred=np.array(y_pred))
+        y_true=df_eval_outlier["true_outlier"],
+        y_pred=df_eval_outlier["pred_outlier"],
+    )
 
+    # Replace the default axis labels with generic sample labels
     axplot.set_xlabel("Predicted Label", fontsize=12)
     axplot.set_ylabel("True Label", fontsize=12)
 
-    axplot.set_title(
-        "GMM Outlier Detection Confusion Matrix"
-        + "\n",
-        fontsize=12)
+    axplot.set_title("Gaussian Mixture Models (GMM)", fontsize=16)
 
-    output_fig_filename = (
-        "conf_matrix_gmm_"
-        + selected_cell_label
-        + ".png")
+    output_fig_filename = "conf_matrix_gmm_" + dataset_label + ".png"
 
-    fig_output_path = (
-        selected_cell_artifacts_dir
-        .joinpath(output_fig_filename))
+    fig_output_path = dataset_artifacts_dir.joinpath(output_fig_filename)
 
-    plt.savefig(
-        fig_output_path,
-        dpi=600,
-        bbox_inches="tight")
+    plt.savefig(fig_output_path, dpi=600, bbox_inches="tight")
 
     plt.show()
 
@@ -438,22 +431,13 @@ In this study, five different metrics are used to evaluate model performance:
 * **F1-score**: :math:`\frac{2(\textrm{Precision}\times \textrm{Recall})}{\textrm{Precision} + \textrm{Recall}}`
 * **MCC**: :math:`\frac{TP \times TN - FP \times FN}{\sqrt{(TP + FP)(TP + FN)(TN + FP)(TN+FN)}}`
 
-The per-sample evaluation dataframe is assembled to match the column layout
-expected by ``modval.eval_model_performance``:
-
 .. code-block:: python
-
-    # Assemble the per-sample evaluation dataframe
-    df_eval_outlier = pd.DataFrame({
-        "cycle_index": df_multivariate["index"],
-        "true_outlier": np.array(y_true, dtype=int),
-        "pred_outlier": np.array(y_pred, dtype=int),
-    })
 
     df_current_eval_metrics = modval.eval_model_performance(
         model_name="gmm",
-        selected_cell_label=selected_cell_label,
-        df_eval_outliers=df_eval_outlier)
+        selected_cell_label=dataset_label,
+        df_eval_outliers=df_eval_outlier,
+    )
 
     df_current_eval_metrics
 
@@ -466,12 +450,12 @@ Step-7: Export Evaluation Metrics
 .. code-block:: python
 
     # Export current metrics to CSV
-    metrics_eval_filepath = Path.cwd().joinpath(
-        "eval_metrics_no_hp_synthetic.csv")
+    metrics_eval_filepath = Path.cwd().joinpath("eval_metrics_no_hp_synthetic.csv")
 
     hp.export_current_model_metrics(
         model_name="gmm",
-        selected_cell_label=selected_cell_label,
+        selected_cell_label=dataset_label,
         df_current_eval_metrics=df_current_eval_metrics,
         export_csv_filepath=metrics_eval_filepath,
-        if_exists="replace")
+        if_exists="replace",
+    )
