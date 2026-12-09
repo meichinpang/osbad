@@ -7,7 +7,7 @@ from pathlib import Path
 import duckdb
 import matplotlib
 import pandas as pd
-from joblib import dump, load
+from joblib import dump
 
 # Figures are only saved; Tk crashes when worker threads collect its figures
 matplotlib.use("Agg")
@@ -29,11 +29,26 @@ bstyle.apply_style()
 # Outputs are written next to this script, independent of the working dir
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-
 # ---------------------------------------------------------------------------
-# Use pathlib to define OS independent
-# filepath navigation
-# Export current hyperparameters to CSV
+# Path to the database directory
+DB_DIR = bconf.DB_DIR
+
+# Robust per-cell scaling of the model features:
+# (x - median) / (1.4826 * MAD)
+ROBUST_SCALE = False
+
+if ROBUST_SCALE:
+    SCORE_MAP_XLABEL = r"Robust score of $\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
+    SCORE_MAP_YLABEL = r"Robust score of $\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
+else:
+    SCORE_MAP_XLABEL = (
+        r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
+    )
+    SCORE_MAP_YLABEL = (
+        r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
+    )
+
+# Import frozen hyperparameters from the validation dataset
 hyperparam_filepath = SCRIPT_DIR.joinpath(
     "hp_01_iforest_hyperparam_severson.csv"
 )
@@ -44,24 +59,7 @@ hyperparam_eval_metrics_filepath = SCRIPT_DIR.joinpath(
 )
 
 # --------------------------------------------------------------------------
-# Path to database directory
-DB_DIR = bconf.DB_DIR
-
-# Robust per-cell scaling of the model features:
-# (x - median) / (1.4826 * MAD)
-ROBUST_SCALE = False
-
-if ROBUST_SCALE:
-    SCORE_MAP_XLABEL = (
-        r"Robust score of $\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
-    )
-    SCORE_MAP_YLABEL = (
-        r"Robust score of $\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
-    )
-else:
-    SCORE_MAP_XLABEL = r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
-    SCORE_MAP_YLABEL = r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
-
+# Load only the train dataset
 # Path to the DuckDB instance:
 # "osbad/database/train_dataset_severson.db"
 db_filepath = DB_DIR.joinpath("train_dataset_severson.db")
@@ -81,6 +79,7 @@ print(f"Training cell count: {training_cell_count}")
 
 selected_cell_label = "2017-05-12_5_4C-70per_3C_CH17"
 print(f"Train model with average hyperparameters on {selected_cell_label}")
+print("-" * 70)
 
 # -------------------------------------------------------------------
 # Create a subfolder to store fig output
@@ -153,7 +152,8 @@ if df_selected_cell is not None:
     selected_feature_cols = ("log_max_diff_dQ", "log_max_diff_dV")
 
     # -------------------------------------------------------------------
-    # Run the model with best trial parameters
+    # Run the model with average best trial parameters
+    # (frozen from the training dataset)
     cfg = hp.MODEL_CONFIG["iforest"]
 
     runner = ModelRunner(

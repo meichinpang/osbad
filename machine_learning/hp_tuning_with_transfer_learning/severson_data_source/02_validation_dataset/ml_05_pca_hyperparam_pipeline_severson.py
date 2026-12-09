@@ -48,15 +48,15 @@ DB_DIR = bconf.DB_DIR
 ROBUST_SCALE = False
 
 if ROBUST_SCALE:
+    SCORE_MAP_XLABEL = r"Robust score of $\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
+    SCORE_MAP_YLABEL = r"Robust score of $\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
+else:
     SCORE_MAP_XLABEL = (
-        r"Robust score of $\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
+        r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
     )
     SCORE_MAP_YLABEL = (
-        r"Robust score of $\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
+        r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
     )
-else:
-    SCORE_MAP_XLABEL = r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
-    SCORE_MAP_YLABEL = r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
 
 # Path to the DuckDB instance:
 # "osbad/database/train_dataset_severson.db"
