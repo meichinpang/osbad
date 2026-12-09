@@ -34,20 +34,56 @@ class TestCalculateDistance:
         )
         assert isinstance(distances, np.ndarray)
 
-    def test_unnormalized_returns_list(self, features_2d):
+    def test_unnormalized_returns_tuple(self, features_2d):
         features, centroid = features_2d
-        distances = dbad.calculate_distance(
+        distances, max_distance = dbad.calculate_distance(
             metric_name="euclidean",
             features=features,
             centroid=centroid,
             norm=False,
         )
-        assert isinstance(distances, list)
+        assert isinstance(distances, np.ndarray)
         assert len(distances) == len(features)
+        assert np.isclose(max_distance, distances.max())
+
+    def test_norm_toggle_keeps_same_unpacking(self, features_2d):
+        features, centroid = features_2d
+        raw, raw_max = dbad.calculate_distance(
+            metric_name="euclidean",
+            features=features,
+            centroid=centroid,
+            norm=False,
+        )
+        normed, normed_max = dbad.calculate_distance(
+            metric_name="euclidean",
+            features=features,
+            centroid=centroid,
+            norm=True,
+        )
+        assert np.isclose(raw_max, normed_max)
+        np.testing.assert_allclose(normed, raw / raw_max)
+
+    def test_unnormalized_with_max_returns_raw_array(self, features_2d):
+        features, centroid = features_2d
+        distances = dbad.calculate_distance(
+            metric_name="euclidean",
+            features=features,
+            centroid=centroid,
+            max_distance=5.0,
+            norm=False,
+        )
+        raw, _ = dbad.calculate_distance(
+            metric_name="euclidean",
+            features=features,
+            centroid=centroid,
+            norm=False,
+        )
+        assert isinstance(distances, np.ndarray)
+        np.testing.assert_allclose(distances, raw)
 
     def test_manhattan_metric(self, features_2d):
         features, centroid = features_2d
-        distances = dbad.calculate_distance(
+        distances, _ = dbad.calculate_distance(
             metric_name="manhattan",
             features=features,
             centroid=centroid,
@@ -58,7 +94,7 @@ class TestCalculateDistance:
 
     def test_minkowski_metric_with_p(self, features_2d):
         features, centroid = features_2d
-        distances = dbad.calculate_distance(
+        distances, _ = dbad.calculate_distance(
             metric_name="minkowski",
             features=features,
             centroid=centroid,
@@ -70,7 +106,7 @@ class TestCalculateDistance:
     def test_mahalanobis_metric_with_inv_cov(self, features_2d):
         features, centroid = features_2d
         inv_cov = np.linalg.inv(np.cov(features, rowvar=False))
-        distances = dbad.calculate_distance(
+        distances, _ = dbad.calculate_distance(
             metric_name="mahalanobis",
             features=features,
             centroid=centroid,
@@ -123,4 +159,28 @@ class TestPlots:
         )
         ax = dbad.plot_hist_distance(distances, threshold=0.5)
         assert isinstance(ax, matplotlib.axes.Axes)
+        matplotlib.pyplot.close("all")
+
+    @pytest.mark.parametrize("norm", [True, False])
+    def test_score_map_colorbar_matches_norm(self, features_2d, norm):
+        import pandas as pd
+
+        features, centroid = features_2d
+        _, max_dist = dbad.calculate_distance(
+            metric_name="euclidean", features=features, centroid=centroid)
+        xx, yy = np.meshgrid(np.linspace(-2, 12, 20), np.linspace(-2, 12, 20))
+        meshgrid = np.c_[xx.ravel(), yy.ravel()]
+        grid_dist = dbad.calculate_distance(
+            metric_name="euclidean", features=meshgrid, centroid=centroid,
+            max_distance=max_dist, norm=norm)
+
+        ax = dbad.plot_distance_score_map(
+            meshgrid_distance=grid_dist, xx=xx, yy=yy, features=features,
+            xoutliers=pd.Series(dtype=float), youtliers=pd.Series(dtype=float),
+            centroid=centroid, threshold=0.5 if norm else 0.5 * max_dist,
+            pred_outlier_indices=np.array([]), norm=norm)
+
+        cbar_vmax = ax.figure.axes[-1].get_ylim()[1]
+        expected = 1.0 if norm else grid_dist.max()
+        assert np.isclose(cbar_vmax, expected)
         matplotlib.pyplot.close("all")
