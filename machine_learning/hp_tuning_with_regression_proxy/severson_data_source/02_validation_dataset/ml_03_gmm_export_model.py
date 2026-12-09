@@ -2,17 +2,17 @@
 import os
 import pprint
 from pathlib import Path
-from joblib import dump
+from statistics import mode
 
 # Third-party libraries
-import pandas as pd
 import matplotlib
+import pandas as pd
+from joblib import dump
 
 # Figures are only saved; Tk crashes when worker threads collect its figures
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from statistics import mode
 
 # Custom osbad library for anomaly detection
 import osbad.config as bconf
@@ -104,7 +104,6 @@ if df_selected_cell is not None:
     df_features_per_cell = benchdb.load_features_db(
         db_features_filepath, dataset_type="train"
     )
-
     print(df_features_per_cell.head(10).to_markdown())
     print("-" * 70)
 
@@ -115,7 +114,6 @@ if df_selected_cell is not None:
     df_hyperparam_from_csv = pd.read_csv(hyperparam_filepath)
 
     # Fit with mean hyperparameters from the training dataset
-    print("\nLoaded saved hyperparameters\n")
     avg_n_components = int(np.mean(df_hyperparam_from_csv["n_components"]))
 
     mode_cov_method = mode(df_hyperparam_from_csv["covariance_type"])
@@ -140,12 +138,13 @@ if df_selected_cell is not None:
     pprint.pprint(param_dict)
     print("-" * 70)
 
+    # --------------------------------------------------------------------
+    selected_feature_cols = ("log_max_diff_dQ", "log_max_diff_dV")
+
     # -------------------------------------------------------------------
     # Run the model with average best trial parameters
     # (frozen from the training dataset)
     cfg = hp.MODEL_CONFIG["gmm"]
-
-    selected_feature_cols = ("log_max_diff_dQ", "log_max_diff_dV")
 
     runner = ModelRunner(
         cell_label=selected_cell_label,

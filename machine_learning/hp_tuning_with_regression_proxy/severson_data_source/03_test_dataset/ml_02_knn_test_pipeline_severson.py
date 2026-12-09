@@ -1,11 +1,11 @@
 # Standard library
 import pprint
 from pathlib import Path
-from joblib import load
 
 # Third-party libraries
-import pandas as pd
 import matplotlib
+import pandas as pd
+from joblib import load
 
 # Figures are only saved; Tk crashes when worker threads collect its figures
 matplotlib.use("Agg")
@@ -109,7 +109,6 @@ for idx, selected_cell_label in enumerate(unique_cell_index_test):
     df_selected_cell = benchdb.load_benchmark_dataset(dataset_type="test")
 
     if df_selected_cell is not None:
-
         filter_col = [
             "cell_index",
             "cycle_index",
@@ -156,9 +155,13 @@ for idx, selected_cell_label in enumerate(unique_cell_index_test):
 
     unique_cycle_count = df_features_per_cell["cycle_index"].unique()
 
+    # --------------------------------------------------------------------
+    # Test K Nearest Neighbors (KNN) model
+
     # -------------------------------------------------------------------
-    # Run the prediction with loaded model
-    cfg = hp.MODEL_CONFIG["gmm"]
+    # Run the model with average best trial parameters
+    # (frozen from the training dataset)
+    cfg = hp.MODEL_CONFIG["knn"]
 
     selected_feature_cols = ("log_max_diff_dQ", "log_max_diff_dV")
 
@@ -168,8 +171,10 @@ for idx, selected_cell_label in enumerate(unique_cell_index_test):
         selected_feature_cols=selected_feature_cols,
     )
 
+    # Create Xdata from test dataset
     Xdata = runner.create_model_x_input()
 
+    # Predict with trained model
     proba = trained_model.predict_proba(Xdata)
 
     pred_outlier_indices, pred_outlier_score = (

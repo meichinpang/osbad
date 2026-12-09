@@ -2,17 +2,17 @@
 import os
 import pprint
 from pathlib import Path
-from joblib import dump
+from statistics import mode
 
 # Third-party libraries
-import pandas as pd
 import matplotlib
+import pandas as pd
+from joblib import dump
 
 # Figures are only saved; Tk crashes when worker threads collect its figures
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from statistics import mode
 
 # Custom osbad library for anomaly detection
 import osbad.config as bconf
@@ -113,7 +113,7 @@ if df_selected_cell is not None:
     # Read hyperparameters values from CSV file
     df_hyperparam_from_csv = pd.read_csv(hyperparam_filepath)
 
-    print("\nLoaded saved hyperparameters\n")
+    # Fit with mean hyperparameters from the training dataset
     # The 'n_neighbors' parameter of LocalOutlierFactor must be an int
     avg_n_neighbors = int(np.mean(df_hyperparam_from_csv["n_neighbors"]))
 
@@ -140,12 +140,13 @@ if df_selected_cell is not None:
     pprint.pprint(param_dict)
     print("-" * 70)
 
+    # --------------------------------------------------------------------
+    selected_feature_cols = ("log_max_diff_dQ", "log_max_diff_dV")
+
     # -------------------------------------------------------------------
     # Run the model with average best trial parameters
     # (frozen from the training dataset)
     cfg = hp.MODEL_CONFIG["lof"]
-
-    selected_feature_cols = ("log_max_diff_dQ", "log_max_diff_dV")
 
     runner = ModelRunner(
         cell_label=selected_cell_label,

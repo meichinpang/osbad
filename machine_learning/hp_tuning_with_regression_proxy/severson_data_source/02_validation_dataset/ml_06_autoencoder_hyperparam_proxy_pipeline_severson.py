@@ -3,8 +3,8 @@ import pprint
 from pathlib import Path
 
 # Third-party libraries
-import pandas as pd
 import matplotlib
+import pandas as pd
 
 # Figures are only saved; Tk crashes when worker threads collect its figures
 matplotlib.use("Agg")
@@ -139,7 +139,7 @@ if __name__ == "__main__":
         # --------------------------------------------------------------------
         # Hyperparameter tuning with Bayesian optimization
 
-        # Define the hyperparameter search space for Autoencoder
+        # Define the hyperparameter search space for Autoencoders
         hp_space = lambda trial: {
             "batch_size": trial.suggest_int("batch_size", 8, 32),
             "epoch_num": trial.suggest_int("epoch_num", 10, 50),
@@ -149,7 +149,6 @@ if __name__ == "__main__":
         }
 
         # --------------------------------------------------------------------
-        # Instantiate an optuna study for autoencoder model
         sampler = optuna.samplers.TPESampler(seed=42)
 
         selected_feature_cols = (

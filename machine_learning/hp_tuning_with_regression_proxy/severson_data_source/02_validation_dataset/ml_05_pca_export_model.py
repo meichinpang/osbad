@@ -2,11 +2,11 @@
 import os
 import pprint
 from pathlib import Path
-from joblib import dump
 
 # Third-party libraries
-import pandas as pd
 import matplotlib
+import pandas as pd
+from joblib import dump
 
 # Figures are only saved; Tk crashes when worker threads collect its figures
 matplotlib.use("Agg")
@@ -36,7 +36,7 @@ DB_DIR = bconf.DB_DIR
 SCORE_MAP_XLABEL = r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
 SCORE_MAP_YLABEL = r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
 
-# Path to import frozen hyperparameters from the validation dataset
+# Import frozen hyperparameters from the validation dataset
 hyperparam_filepath = SCRIPT_DIR.joinpath(
     "hp_05_pca_hyperparam_proxy_severson.csv"
 )
@@ -68,9 +68,6 @@ print(f"Training cell count: {training_cell_count}")
 selected_cell_label = "2017-05-12_5_4C-70per_3C_CH17"
 print(f"Train model with average hyperparameters on {selected_cell_label}")
 print("-" * 70)
-
-
-print("Evaluating cell:", selected_cell_label)
 
 # -------------------------------------------------------------------
 # Create a subfolder to store fig output
@@ -106,7 +103,6 @@ if df_selected_cell is not None:
     df_features_per_cell = benchdb.load_features_db(
         db_features_filepath, dataset_type="train"
     )
-
     print(df_features_per_cell.head(10).to_markdown())
     print("-" * 70)
 
@@ -116,7 +112,7 @@ if df_selected_cell is not None:
     # Read hyperparameters values from CSV file
     df_hyperparam_from_csv = pd.read_csv(hyperparam_filepath)
 
-    print("\nLoaded saved hyperparameters\n")
+    # Fit with mean hyperparameters from the training dataset
     avg_n_components = int(np.mean(df_hyperparam_from_csv["n_components"]))
 
     avg_contamination = np.mean(df_hyperparam_from_csv["contamination"])
@@ -135,12 +131,13 @@ if df_selected_cell is not None:
     pprint.pprint(param_dict)
     print("-" * 70)
 
+    # --------------------------------------------------------------------
+    selected_feature_cols = ("log_max_diff_dQ", "log_max_diff_dV")
+
     # -------------------------------------------------------------------
     # Run the model with average best trial parameters
     # (frozen from the training dataset)
     cfg = hp.MODEL_CONFIG["pca"]
-
-    selected_feature_cols = ("log_max_diff_dQ", "log_max_diff_dV")
 
     runner = ModelRunner(
         cell_label=selected_cell_label,

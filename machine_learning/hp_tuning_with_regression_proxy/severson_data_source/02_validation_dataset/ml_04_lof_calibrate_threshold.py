@@ -23,11 +23,11 @@
 
 # Standard library
 from pathlib import Path
-from joblib import load
 
 # Third-party libraries
 import numpy as np
 import pandas as pd
+from joblib import load
 
 # Custom osbad library for anomaly detection
 import osbad.config as bconf

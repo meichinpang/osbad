@@ -2,11 +2,11 @@
 import os
 import pprint
 from pathlib import Path
-from joblib import dump
 
 # Third-party libraries
-import pandas as pd
 import matplotlib
+import pandas as pd
+from joblib import dump
 
 # Figures are only saved; Tk crashes when worker threads collect its figures
 matplotlib.use("Agg")
@@ -36,7 +36,7 @@ DB_DIR = bconf.DB_DIR
 SCORE_MAP_XLABEL = r"$\ln(\Delta Q_{\mathrm{scaled,max,cyc}} / \mathrm{Ah})$"
 SCORE_MAP_YLABEL = r"$\ln(\Delta V_{\mathrm{scaled,max,cyc}} / \mathrm{V})$"
 
-# Path to Import frozen hyperparameters from the validation dataset
+# Import frozen hyperparameters from the validation dataset
 hyperparam_filepath = SCRIPT_DIR.joinpath(
     "hp_01_iforest_hyperparam_proxy_severson.csv"
 )
@@ -113,7 +113,6 @@ if df_selected_cell is not None:
     df_hyperparam_from_csv = pd.read_csv(hyperparam_filepath)
 
     # Fit with mean hyperparameters from the training dataset
-    print("\nLoaded average hyperparameters\n")
     avg_threshold = np.mean(df_hyperparam_from_csv["threshold"])
 
     avg_contamination = np.mean(df_hyperparam_from_csv["contamination"])

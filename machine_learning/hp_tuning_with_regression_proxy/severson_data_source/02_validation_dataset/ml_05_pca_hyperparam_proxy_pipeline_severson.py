@@ -3,8 +3,8 @@ import pprint
 from pathlib import Path
 
 # Third-party libraries
-import pandas as pd
 import matplotlib
+import pandas as pd
 
 # Figures are only saved; Tk crashes when worker threads collect its figures
 matplotlib.use("Agg")
@@ -147,7 +147,6 @@ if __name__ == "__main__":
         }
 
         # --------------------------------------------------------------------
-        # Instantiate an optuna study for pca model
         sampler = optuna.samplers.TPESampler(seed=42)
 
         selected_feature_cols = (
