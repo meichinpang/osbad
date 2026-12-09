@@ -11,7 +11,11 @@ import pandas as pd
 
 # Custom osbad library for anomaly detection
 import osbad.config as bconf
+import osbad.plotstyle as bstyle
 from osbad.database import BenchDB
+
+# Apply the shared figure style: LaTeX if available, otherwise mathtext
+bstyle.apply_style()
 
 # Path to database directory
 DB_DIR = bconf.DB_DIR
